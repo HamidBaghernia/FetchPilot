@@ -1,0 +1,89 @@
+FetchPilot 2.3.3 verification
+Linux / Python 3.13 / Xvfb
+Source syntax check: passed
+Source GUI startup smoke test: passed
+Git ignore probes: passed
+Windows native PyInstaller compilation, executable smoke test and live external downloads: not run in this environment.
+
+test_assets_and_version (test_branding.BrandingTests.test_assets_and_version) ... ok
+test_contact_fallback (test_branding.BrandingTests.test_contact_fallback) ... ok
+test_contact_opens_mail_client (test_branding.BrandingTests.test_contact_opens_mail_client) ... ok
+test_existing_data_location (test_branding.BrandingTests.test_existing_data_location) ... ok
+test_window_icon_and_header (test_branding.BrandingTests.test_window_icon_and_header) ... ok
+test_build_arguments (test_build.BuildCompatibilityTests.test_build_arguments) ... ok
+test_build_tools_priority (test_build.BuildCompatibilityTests.test_build_tools_priority) ... ok
+test_frozen_downloader_beside_executable (test_build.BuildCompatibilityTests.test_frozen_downloader_beside_executable) ... ok
+test_frozen_missing_tool (test_build.BuildCompatibilityTests.test_frozen_missing_tool) ... ok
+test_source_downloader (test_build.BuildCompatibilityTests.test_source_downloader) ... ok
+test_command (test_core.QueueTests.test_command) ... ok
+test_finalizing_recovery (test_core.QueueTests.test_finalizing_recovery) ... ok
+test_links_and_default (test_core.QueueTests.test_links_and_default) ... ok
+test_parallel (test_core.QueueTests.test_parallel) ... ok
+test_pause_resume_and_output (test_core.QueueTests.test_pause_resume_and_output) ... ok
+test_restart_recovery (test_core.QueueTests.test_restart_recovery) ... ok
+test_retry (test_core.QueueTests.test_retry) ... ok
+test_both_tabs_report_queue_and_disk_duplicates (test_duplicates.DuplicateGuiTests.test_both_tabs_report_queue_and_disk_duplicates) ... ok
+test_existing_file_casefold (test_duplicates.DuplicateTests.test_existing_file_casefold) ... ok
+test_existing_video_id_legacy_renamed_and_partial (test_duplicates.DuplicateTests.test_existing_video_id_legacy_renamed_and_partial) ... ok
+test_file_url_normalization_and_queries (test_duplicates.DuplicateTests.test_file_url_normalization_and_queries) ... ok
+test_finalization_collision_keeps_existing_and_partial (test_duplicates.DuplicateTests.test_finalization_collision_keeps_existing_and_partial) ... ok
+test_history_after_remove_and_restart_both (test_duplicates.DuplicateTests.test_history_after_remove_and_restart_both) ... ok
+test_migrate_old_completed_rows (test_duplicates.DuplicateTests.test_migrate_old_completed_rows) ... ok
+test_old_noncanonical_file_row (test_duplicates.DuplicateTests.test_old_noncanonical_file_row) ... ok
+test_preflight_existing_after_queue (test_duplicates.DuplicateTests.test_preflight_existing_after_queue) ... ok
+test_video_alias_batch_and_completed_queue (test_duplicates.DuplicateTests.test_video_alias_batch_and_completed_queue) ... ok
+test_video_finalization_different_extension (test_duplicates.DuplicateTests.test_video_finalization_different_extension) ... ok
+test_file_tab_sort_drag_and_settings (test_files.FileGuiTests.test_file_tab_sort_drag_and_settings) ... ok
+test_bad_range_restarts_without_corruption (test_files.FileTests.test_bad_range_restarts_without_corruption) ... ok
+test_changed_resource_restarts (test_files.FileTests.test_changed_resource_restarts) ... ok
+test_duplicate_collision_and_no_overwrite (test_files.FileTests.test_duplicate_collision_and_no_overwrite) ... ok
+test_explicit_http_proxy (test_files.FileTests.test_explicit_http_proxy) ... ok
+test_finalization_recovery (test_files.FileTests.test_finalization_recovery) ... ok
+test_independent_parallel_and_priority (test_files.FileTests.test_independent_parallel_and_priority) ... ok
+test_no_validator_restarts (test_files.FileTests.test_no_validator_restarts) ... ok
+test_proxy_modes (test_files.FileTests.test_proxy_modes) ... ok
+test_range_ignored_restarts (test_files.FileTests.test_range_ignored_restarts) ... ok
+test_real_range_resume_after_restart (test_files.FileTests.test_real_range_resume_after_restart) ... ok
+test_retry_after (test_files.FileTests.test_retry_after) ... ok
+test_schedule_real_http_resume (test_files.FileTests.test_schedule_real_http_resume) ... ok
+test_truncated_response_and_resume (test_files.FileTests.test_truncated_response_and_resume) ... ok
+test_unknown_size_and_redirect (test_files.FileTests.test_unknown_size_and_redirect) ... ok
+test_video_progress_regression (test_files.FileTests.test_video_progress_regression) ... ok
+test_autoscroll_long_queue (test_reorder.DragTests.test_autoscroll_long_queue) ... ok
+test_drag_down_and_up (test_reorder.DragTests.test_drag_down_and_up) ... ok
+test_refresh_during_drag_and_cancel (test_reorder.DragTests.test_refresh_during_drag_and_cancel) ... ok
+test_sort_and_filter_protection (test_reorder.DragTests.test_sort_and_filter_protection) ... ok
+test_invalid_reorder (test_reorder.ReorderTests.test_invalid_reorder) ... ok
+test_legacy_migration (test_reorder.ReorderTests.test_legacy_migration) ... ok
+test_persistence_append_and_duplicate (test_reorder.ReorderTests.test_persistence_append_and_duplicate) ... ok
+test_scheduler_uses_priority_without_interrupting_worker (test_reorder.ReorderTests.test_scheduler_uses_priority_without_interrupting_worker) ... ok
+test_crash_recovery_respects_manual_pause (test_schedule.EngineTests.test_crash_recovery_respects_manual_pause) ... ok
+test_edit_schedule_while_running (test_schedule.EngineTests.test_edit_schedule_while_running) ... ok
+test_independent_windows_and_resume (test_schedule.EngineTests.test_independent_windows_and_resume) ... ok
+test_manual_pause_wins_over_scheduled_stop (test_schedule.EngineTests.test_manual_pause_wins_over_scheduled_stop) ... ok
+test_pause_all_persists_and_resume_obeys_window (test_schedule.EngineTests.test_pause_all_persists_and_resume_obeys_window) ... ok
+test_shutdown_and_reopen (test_schedule.EngineTests.test_shutdown_and_reopen) ... ok
+test_independent_settings_and_apply (test_schedule.UITests.test_independent_settings_and_apply) ... /usr/lib/python3.13/tkinter/__init__.py:851: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f7591c75b70>
+  def after(self, ms, func=None, *args):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_shared_schedule_page_and_persistence (test_schedule.UITests.test_shared_schedule_page_and_persistence) ... ok
+test_boundaries_and_day (test_schedule.WindowTests.test_boundaries_and_day) ... ok
+test_overnight_and_week_wrap (test_schedule.WindowTests.test_overnight_and_week_wrap) ... ok
+test_validation (test_schedule.WindowTests.test_validation) ... ok
+test_selected_project_and_progress_refresh (test_website_resources.ResourceGuiTests.test_selected_project_and_progress_refresh) ... ok
+test_manifest_live_progress_filters_and_no_writes (test_website_resources.ResourceViewTests.test_manifest_live_progress_filters_and_no_writes) ... ok
+test_seed_before_crawl (test_website_resources.ResourceViewTests.test_seed_before_crawl) ... ok
+test_website_pane_and_independent_settings (test_websites.WebsiteGuiTests.test_website_pane_and_independent_settings) ... ok
+test_limits (test_websites.WebsiteTests.test_limits) ... ok
+test_live_resource (test_websites.WebsiteTests.test_live_resource) ... ok
+test_mirror_links_robots_css_redirect_and_update (test_websites.WebsiteTests.test_mirror_links_robots_css_redirect_and_update) ... ok
+test_pause_resume_after_reopen_range (test_websites.WebsiteTests.test_pause_resume_after_reopen_range) ... ok
+test_reattach_existing_mirror_after_removal (test_websites.WebsiteTests.test_reattach_existing_mirror_after_removal) ... ok
+test_schedule_and_priority (test_websites.WebsiteTests.test_schedule_and_priority) ... ok
+test_scope_and_path_collision (test_websites.WebsiteTests.test_scope_and_path_collision) ... ok
+
+----------------------------------------------------------------------
+Ran 74 tests in 28.500s
+
+OK
