@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Make the downloader update script report component failures, skip gallery-dl executables that already match the updated package, and preserve working executable copies on update failure.
+
+- Separate IMDb and Instagram proxy/authentication overrides; IMDb defaults to direct, Instagram inherits the YouTube proxy unless overridden. Improve IMDb trailer metadata handling and Instagram error diagnostics without silently falling back to an unproxied connection.
+
 - Fix IMDb movie-page URLs being rejected by Add to queue; resolve their featured trailer on start and retain that trailer selection for resume.
 - Explain unavailable proxy settings separately from IMDb access challenges, with the exact settings and resume steps.
 - Allow completed website progress snapshots to be removed while the resource panel reads them on Windows.

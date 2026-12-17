@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             for i in range(n,stop,32768):
                 self.wfile.write(body[i:min(i+32768,stop)]); self.wfile.flush(); time.sleep(.007)
-        except (BrokenPipeError,ConnectionResetError): pass
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError): pass
 
 class FileTests(unittest.TestCase):
     def setUp(self):

@@ -1,0 +1,218 @@
+[1mdiff --git a/CHANGELOG.md b/CHANGELOG.md[m
+[1mindex 815a7f3..a8afb4e 100644[m
+[1m--- a/CHANGELOG.md[m
+[1m+++ b/CHANGELOG.md[m
+[36m@@ -2,6 +2,10 @@[m
+ [m
+ ## Unreleased[m
+ [m
+[32m+[m[32m- Make the downloader update script report component failures, skip gallery-dl executables that already match the updated package, and preserve working executable copies on update failure.[m
+[32m+[m
+[32m+[m[32m- Separate IMDb and Instagram proxy/authentication overrides; IMDb defaults to direct, Instagram inherits the YouTube proxy unless overridden. Improve IMDb trailer metadata handling and Instagram error diagnostics without silently falling back to an unproxied connection.[m
+[32m+[m
+ - Fix IMDb movie-page URLs being rejected by Add to queue; resolve their featured trailer on start and retain that trailer selection for resume.[m
+ - Explain unavailable proxy settings separately from IMDb access challenges, with the exact settings and resume steps.[m
+ - Allow completed website progress snapshots to be removed while the resource panel reads them on Windows.[m
+[1mdiff --git a/README.md b/README.md[m
+[1mindex 9fb4e08..395cbd7 100644[m
+[1m--- a/README.md[m
+[1m+++ b/README.md[m
+[36m@@ -47,7 +47,7 @@[m [mFetchPilot is a Python desktop download manager with three independent engines f[m
+ [m
+    If WinGet is unavailable, download from [FFmpeg Windows builds](https://www.gyan.dev/ffmpeg/builds/) and [Deno](https://docs.deno.com/runtime/getting_started/installation/). Place `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in `tools/`, or make them available on PATH. Restart terminals after changing PATH. These tools are not bundled and are not needed for file or website transfers.[m
+ 5. Run `start_windows.bat`. Optionally run `create_desktop_shortcut.bat` to create a branded desktop shortcut.[m
+[31m-6. Configure the relevant settings tab before adding URLs. **Video proxy defaults to the Begzar HTTP preset** (`127.0.0.1:2081`); if you do not use Begzar, choose Direct / tunnel, System / environment, or your own proxy. File and website proxy defaults are Direct. Direct cannot bypass a system-wide tunnel.[m
+[32m+[m[32m6. Configure the relevant settings tab before adding URLs. **Video proxy defaults to the Begzar HTTP preset** (`127.0.0.1:2081`); if you do not use Begzar, choose Direct / tunnel, System / environment, or your own proxy. IMDb defaults to Direct; Instagram inherits the YouTube proxy unless explicitly overridden. File and website proxy defaults are Direct. Direct cannot bypass a system-wide tunnel.[m
+ [m
+ ### Build a Windows executable[m
+ [m
+[36m@@ -82,13 +82,13 @@[m [mSee the [complete user guide](docs/USER_GUIDE.md) for proxy setup, authenticatio[m
+ [m
+ ### IMDb trailers and Instagram[m
+ [m
+[31m-Use the existing **Video downloads** tab. Paste an IMDb movie page such as `https://www.imdb.com/title/tt0423866/` or a direct trailer/video URL such as `https://www.imdb.com/video/vi3516832537/`. Movie pages queue immediately and resolve to the title's featured trailer when started, using the selected proxy and browser cookies. The resolved trailer is saved with the job so resume keeps the same video. If no trailer is listed, use a direct trailer link. Title-page share links containing a `vi…` video ID also work.[m
+[32m+[m[32mUse the existing **Video downloads** tab. Paste an IMDb movie page such as `https://www.imdb.com/title/tt0423866/` or a direct trailer/video URL such as `https://www.imdb.com/video/vi3516832537/`. Movie pages queue immediately and resolve to the title's featured trailer when started, using the independent IMDb proxy and authentication settings. The resolved trailer is saved with the job so resume keeps the same video. If no trailer is listed, use a direct trailer link. Title-page share links containing a `vi…` video ID also work.[m
+ [m
+[31m-IMDb may present a browser challenge, which currently causes yt-dlp's “Unable to extract next.js data” error. Open the trailer in your browser on the same network/proxy, then select that browser or a fresh cookie export under **Video settings → Authentication** and resume. See the [upstream IMDb issue](https://github.com/yt-dlp/yt-dlp/issues/16346). Anonymous IMDb access was blocked during live verification; authenticated downloads still need verification with your session.[m
+[32m+[m[32mIMDb may present a browser challenge, which currently causes yt-dlp's “Unable to extract next.js data” error. Open the trailer in your browser on the same network/proxy, then select that browser or a fresh cookie export under **Video settings → IMDb Authentication** and resume. See the [upstream IMDb issue](https://github.com/yt-dlp/yt-dlp/issues/16346). Anonymous IMDb access was blocked during live verification; authenticated downloads still need verification with your session.[m
+ [m
+ For Instagram, paste a `/p/CODE/`, `/reel/CODE/`, `/stories/USERNAME/STORY_ID/` or `/stories/USERNAME/` link. A post link saves every carousel item, even if its share link selects a later image. A username story link saves a snapshot of all currently available stories; a story-ID link saves that story only. Each link gets an `Instagram [instagram-…]` folder containing numbered media files and `collection.json`, which records extraction order. The queue title shows the number of saved items; Instagram does not report stream speed/ETA or an overall percentage while running.[m
+ [m
+[31m-Run `setup_windows.bat` after updating source to install gallery-dl. Under **Video settings → Authentication**, select your signed-in browser or a Netscape cookies file for Instagram stories/private posts. Public posts may also require login. Only content visible to that account can be fetched; expired stories cannot be recovered. Pause/resume keeps saved items and partial files, subject to server support and content remaining available. Existing completed collections are skipped by duplicate protection; story collections are snapshots, not automatically refreshed subscriptions.[m
+[32m+[m[32mRun `setup_windows.bat` after updating source to install gallery-dl. Under **Video settings → Instagram Authentication**, select your signed-in browser or a Netscape cookies file for Instagram stories/private posts. Set Instagram proxy mode to Begzar HTTP (2081) or SOCKS5 (2080) if required. Each platform can override authentication independently; inherited settings remain compatible. Public posts may also require login. Only content visible to that account can be fetched; expired stories cannot be recovered. Pause/resume keeps saved items and partial files, subject to server support and content remaining available. Existing completed collections are skipped by duplicate protection; story collections are snapshots, not automatically refreshed subscriptions.[m
+ [m
+ ## Upgrading from VideoQueue / FetchPilot[m
+ [m
+[1mdiff --git a/app.py b/app.py[m
+[1mindex 2c146d0..2e77789 100644[m
+[1m--- a/app.py[m
+[1m+++ b/app.py[m
+[36m@@ -18,7 +18,7 @@[m [mfrom schedule_ui import SchedulePanel[m
+ from tab_order import ReorderableNotebook[m
+ from scrollable import VerticalScrollPage[m
+ from session_state import SessionState[m
+[31m-from core import Store, Engine, InstanceLock, data_dir, FORMATS, PROXIES, AUTH, validate, work_dir, executable, downloader_available[m
+[32m+[m[32mfrom core import Store, Engine, InstanceLock, data_dir, FORMATS, PROXIES, AUTH, INHERIT, media_settings, validate, work_dir, executable, downloader_available[m
+ from media_sources import is_instagram[m
+ [m
+ QUALITIES = ['Up to 240p','Up to 360p','Up to 480p','Up to 720p','Up to 1080p','Up to 1440p','Up to 2160p','Best available'][m
+[36m@@ -232,17 +232,26 @@[m [mclass App:[m
+             w.grid(row=row,column=1,sticky='ew',pady=6)[m
+             if browse: ttk.Button(p,text='Browse…',command=lambda:self.browse(key,browse)).grid(row=row,column=2,padx=6)[m
+         line(0,'Download folder','output',browse='dir'); line(1,'Default video quality','quality',QUALITIES)[m
+[31m-        line(2,'Concurrent downloads (1–16)','parallel'); line(3,'Proxy mode','proxy_mode',list(PROXIES)); line(4,'Custom proxy URL','proxy_url')[m
+[32m+[m[32m        line(2,'Concurrent downloads (1–16)','parallel'); line(3,'YouTube proxy mode','proxy_mode',list(PROXIES)); line(4,'YouTube custom proxy URL','proxy_url')[m
+         ttk.Label(p,text='Begzar system proxy: HTTP 2081. Proxy only: SOCKS5 2080. Tunnel: Direct / tunnel.',style='Muted.TLabel',wraplength=700).grid(row=5,column=1,sticky='w')[m
+[31m-        line(6,'Authentication','auth',AUTH); line(7,'Browser profile (optional)','profile'); line(8,'Netscape cookie file','cookie_file',browse='file')[m
+[32m+[m[32m        line(6,'YouTube authentication','auth',AUTH); line(7,'YouTube browser profile (optional)','profile'); line(8,'YouTube Netscape cookie file','cookie_file',browse='file')[m
+         ttk.Label(p,text='Sign in to the source site in your browser first. Instagram stories/private posts need cookies from an account with access. Firefox is often easier on Windows.',style='Muted.TLabel',wraplength=650).grid(row=9,column=1,sticky='w')[m
+         line(10,'Automatic retries (0–10)','retries'); line(11,'Rate limit per video (e.g. 2M)','rate')[m
+         line(12,'FFmpeg executable (optional PATH override)','ffmpeg',browse='file'); line(13,'Deno executable (optional PATH override)','deno',browse='file')[m
+[31m-        ttk.Checkbutton(p,text='Automatically start queued jobs on launch (paused jobs remain paused)',variable=self.auto).grid(row=14,column=1,sticky='w',pady=8)[m
+[31m-        bar=ttk.Frame(p); bar.grid(row=15,column=1,sticky='w',pady=8)[m
+[32m+[m[32m        for row, title, prefix in ((14, 'IMDb', 'imdb'), (21, 'Instagram', 'instagram')):[m
+[32m+[m[32m            ttk.Separator(p).grid(row=row,column=0,columnspan=3,sticky='ew',pady=(12,5))[m
+[32m+[m[32m            ttk.Label(p,text=title+' connection and login',style='Muted.TLabel').grid(row=row+1,column=0,columnspan=3,sticky='w')[m
+[32m+[m[32m            line(row+2,title+' proxy mode',prefix+'_proxy_mode',(INHERIT,*PROXIES))[m
+[32m+[m[32m            line(row+3,title+' custom proxy URL',prefix+'_proxy_url')[m
+[32m+[m[32m            line(row+4,title+' Authentication',prefix+'_auth',(INHERIT,*AUTH))[m
+[32m+[m[32m            line(row+5,title+' browser profile (optional)',prefix+'_profile')[m
+[32m+[m[32m            line(row+6,title+' Netscape cookie file',prefix+'_cookie_file',browse='file')[m
+[32m+[m[32m        ttk.Label(p,text='IMDb defaults to Direct / tunnel. Instagram inherits your YouTube proxy by default; select Begzar HTTP or SOCKS5 explicitly if required. Each platform can use a different browser or cookies file. Direct cannot bypass a system-wide VPN tunnel.',style='Muted.TLabel',wraplength=760).grid(row=28,column=0,columnspan=3,sticky='w',pady=8)[m
+[32m+[m[32m        ttk.Checkbutton(p,text='Automatically start queued jobs on launch (paused jobs remain paused)',variable=self.auto).grid(row=29,column=1,sticky='w',pady=8)[m
+[32m+[m[32m        bar=ttk.Frame(p); bar.grid(row=30,column=1,sticky='w',pady=8)[m
+         ttk.Button(bar,text='Save / apply settings',style='Primary.TButton',command=self.apply).pack(side='left')[m
+         ttk.Button(bar,text='Check dependencies',command=lambda:self.apply(check_tools=True)).pack(side='left',padx=8)[m
+[31m-        ttk.Label(p,text='Changes to proxy, authentication and tools apply to the next attempt; active downloads keep their current settings.\nQuality caps apply to YouTube/IMDb. Instagram saves the original images and available pre-merged videos.\nOutput is stored per job. Never share cookies or your app data with strangers.',style='Muted.TLabel',wraplength=760).grid(row=16,column=0,columnspan=3,sticky='w',pady=8)[m
+[32m+[m[32m        ttk.Label(p,text='Changes to proxy, authentication and tools apply to the next attempt; active downloads keep their current settings.\nQuality caps apply to YouTube/IMDb. Instagram saves the original images and available pre-merged videos.\nOutput is stored per job. Never share cookies or your app data with strangers.',style='Muted.TLabel',wraplength=760).grid(row=31,column=0,columnspan=3,sticky='w',pady=8)[m
+ [m
+     def browse(self,key,mode):[m
+         path=filedialog.askdirectory() if mode=='dir' else filedialog.askopenfilename()[m
+[1mdiff --git a/core.py b/core.py[m
+[1mindex 828d378..0ac9b4a 100644[m
+[1m--- a/core.py[m
+[1m+++ b/core.py[m
+[36m@@ -35,6 +35,7 @@[m [mPROXIES = {'Begzar HTTP (2081)': 'http://127.0.0.1:2081',[m
+            'Begzar SOCKS5 (2080)': 'socks5://127.0.0.1:2080',[m
+            'System / environment': None, 'Direct / tunnel': '', 'Custom': None}[m
+ AUTH = ('None', 'Firefox', 'Chrome', 'Edge', 'Brave', 'Cookies file')[m
+[32m+[m[32mINHERIT = 'Use YouTube settings'[m
+ META, PROGRESS, FILE = '__VQ_META__', '__VQ_PROGRESS__', '__VQ_FILE__'[m
+ [m
+ [m
+[36m@@ -67,9 +68,32 @@[m [mdef defaults():[m
+     return dict(output=str(Path.home() / 'Downloads' / 'VideoQueue'), quality='Up to 720p',[m
+                 parallel=3, proxy_mode='Begzar HTTP (2081)', proxy_url='', auth='None',[m
+                 profile='', cookie_file='', retries=2, ffmpeg='', deno='', rate='',[m
+[32m+[m[32m                imdb_proxy_mode='Direct / tunnel', imdb_proxy_url='',[m
+[32m+[m[32m                imdb_auth=INHERIT, imdb_profile='', imdb_cookie_file='',[m
+[32m+[m[32m                instagram_proxy_mode=INHERIT, instagram_proxy_url='',[m
+[32m+[m[32m                instagram_auth=INHERIT, instagram_profile='', instagram_cookie_file='',[m
+                 auto_start=False, **weekly.DEFAULTS)[m
+ [m
+ [m
+[32m+[m[32mdef media_settings(job, settings):[m
+[32m+[m[32m    """Resolve per-platform connection settings without mutating saved settings."""[m
+[32m+[m[32m    s = dict(settings)[m
+[32m+[m[32m    ident = job['id'][m
+[32m+[m[32m    prefix = 'instagram' if is_instagram(job) else 'imdb' if ident.startswith('imdb-') else None[m
+[32m+[m[32m    if not prefix:[m
+[32m+[m[32m        return s[m
+[32m+[m[32m    mode = s.get(prefix + '_proxy_mode', 'Direct / tunnel' if prefix == 'imdb' else INHERIT)[m
+[32m+[m[32m    if mode != INHERIT:[m
+[32m+[m[32m        s['proxy_mode'] = mode[m
+[32m+[m[32m        s['proxy_url'] = s.get(prefix + '_proxy_url', '')[m
+[32m+[m[32m    auth = s.get(prefix + '_auth', INHERIT)[m
+[32m+[m[32m    if auth != INHERIT:[m
+[32m+[m[32m        s['auth'] = auth[m
+[32m+[m[32m        s['profile'] = s.get(prefix + '_profile', '')[m
+[32m+[m[32m        s['cookie_file'] = s.get(prefix + '_cookie_file', '')[m
+[32m+[m[32m    return s[m
+[32m+[m
+[32m+[m
+ def proxy_value(s):[m
+     mode = s['proxy_mode'][m
+     if mode != 'Custom':[m
+[36m@@ -89,10 +113,14 @@[m [mdef validate(s):[m
+     if s['quality'] not in FORMATS or s['auth'] not in AUTH or s['proxy_mode'] not in PROXIES:[m
+         raise ValueError('Invalid setting.')[m
+     proxy_value(s)[m
+[32m+[m[32m    for prefix in ('imdb', 'instagram'):[m
+[32m+[m[32m        mode = s.get(prefix + '_proxy_mode', 'Direct / tunnel' if prefix == 'imdb' else INHERIT)[m
+[32m+[m[32m        auth = s.get(prefix + '_auth', INHERIT)[m
+[32m+[m[32m        if mode not in (*PROXIES, INHERIT) or auth not in (*AUTH, INHERIT):[m
+[32m+[m[32m            raise ValueError(f'Invalid {prefix} connection setting.')[m
+[32m+[m[32m        proxy_value(media_settings({'id': prefix + '-test'}, s))[m
+     if not s['output'].strip():[m
+         raise ValueError('Choose an output folder.')[m
+[31m-    if s['auth'] == 'Cookies file' and not Path(s['cookie_file']).is_file():[m
+[31m-        raise ValueError('Choose an existing Netscape cookies file.')[m
+     if s['rate'] and not re.fullmatch(r'[1-9]\d*(?:\.\d+)?[KMG]?', s['rate'], re.I):[m
+         raise ValueError('Rate must look like 800K or 2M, or be empty.')[m
+     for key in ('ffmpeg', 'deno'):[m
+[36m@@ -383,6 +411,7 @@[m [mdef authentication_args(s, cookie_copy):[m
+ [m
+ [m
+ def instagram_command(j, s, cookie_copy=None):[m
+[32m+[m[32m    s = media_settings(j, s)[m
+     cmd = downloader_command('gallery-dl') + [[m
+         '--config-ignore', '--no-input', '--no-colors', '--directory', './media',[m
+         '--filename', '{post_id}_{num:03}_{media_id}.{extension}',[m
+[36m@@ -395,6 +424,9 @@[m [mdef instagram_command(j, s, cookie_copy=None):[m
+         '--Print', 'after:'+MEDIA+'{_path!j}',[m
+         '--Print', 'skip:'+MEDIA+'{_path!j}'][m
+     proxy = proxy_value(s)[m
+[32m+[m[32m    # gallery-dl uses Requests; socks5h resolves DNS through the chosen SOCKS proxy.[m
+[32m+[m[32m    if s['proxy_mode'] == 'Begzar SOCKS5 (2080)':[m
+[32m+[m[32m        proxy = 'socks5h://127.0.0.1:2080'[m
+     if proxy is not None:[m
+         cmd += ['-o', 'extractor.proxy-env=false', '--proxy', proxy][m
+     cmd += authentication_args(s, cookie_copy)[m
+[36m@@ -404,6 +436,7 @@[m [mdef instagram_command(j, s, cookie_copy=None):[m
+ [m
+ def command(j, s, cookie_copy=None):[m
+     if is_instagram(j): return instagram_command(j, s, cookie_copy)[m
+[32m+[m[32m    s = media_settings(j, s)[m
+     # Relative output template avoids interpreting percent signs in an absolute folder.[m
+     cmd = downloader_command() + ['--ignore-config', '--no-playlist',[m
+            '--no-simulate', '--progress', '--newline', '--progress-delta', '0.2', '--color', 'no_color', '--output-na-placeholder', 'null',[m
+[36m@@ -564,12 +597,11 @@[m [mclass Worker:[m
+         code=-1; output=None; last=''; errors=[]; reported_progress=False; reported_bad_progress=False[m
+         gallery = is_instagram(self.j); media = [][m
+         try:[m
+[32m+[m[32m            s = media_settings(self.j, self.s)[m
+[32m+[m[32m            platform = 'Instagram' if gallery else 'IMDb' if self.j['id'].startswith('imdb-') else 'YouTube'[m
+[32m+[m[32m            self.emit('log', f"{platform} connection: {s['proxy_mode']}; authentication: {s['auth']}.")[m
+             with tempfile.TemporaryDirectory(prefix='vq-auth-') as td:[m
+                 copy=None[m
+[31m-                if self.s['auth']=='Cookies file':[m
+[31m-                    copy=Path(td)/'cookies.txt'; shutil.copyfile(self.s['cookie_file'],copy)[m
+[31m-                    try: copy.chmod(0o600)[m
+[31m-                    except OSError: pass[m
+                 cwd=work_dir(self.j); cwd.mkdir(parents=True,exist_ok=True)[m
+                 if gallery:[m
+                     gallery_title = f'Instagram {self.j["url"].split("instagram.com/")[-1].rstrip("/")}'[m
+[36m@@ -580,10 +612,16 @@[m [mclass Worker:[m
+                         self.emit('meta', (f'{gallery_title} ({len(manifest["files"])} items saved)', 'instagram-original'))[m
+                         output = str((cwd / 'media').resolve()); code = 0[m
+                         return[m
+[32m+[m[32m                if s['auth']=='Cookies file':[m
+[32m+[m[32m                    if not s['cookie_file'] or not Path(s['cookie_file']).is_file():[m
+[32m+[m[32m                        raise ValueError(f'{platform}: choose an existing Netscape cookies file in Video settings.')[m
+[32m+[m[32m                    copy=Path(td)/'cookies.txt'; shutil.copyfile(s['cookie_file'],copy)[m
+[32m+[m[32m                    try: copy.chmod(0o600)[m
+[32m+[m[32m                    except OSError: pass[m
+                 cmd=self.cmd_factory(self.j,self.s,copy)[m
+                 env=os.environ.copy(); env['PYTHONIOENCODING']='utf-8'; env['PYTHONUNBUFFERED']='1'[m
+                 # Explicit routing should not be undermined by NO_PROXY from the environment.[m
+[31m-                if proxy_value(self.s) is not None:[m
+[32m+[m[32m                if proxy_value(s) is not None:[m
+                     env={k:v for k,v in env.items() if k.lower() not in ('no_proxy','http_proxy','https_proxy','all_proxy')}[m
+                 with self.lock:[m
+                     if self.cancel.is_set(): return[m
+[36m@@ -637,7 +675,7 @@[m [mclass Worker:[m
+                 code=self.p.wait()[m
+                 if code != 0:[m
+                     error = errors[-1] if errors else last[m
+[31m-                    message = friendly_download_error(self.j, self.s, error)[m
+[32m+[m[32m                    m

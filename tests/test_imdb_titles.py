@@ -43,6 +43,15 @@ class ImdbTitleTests(unittest.TestCase):
         self.assertIsNone(Extractor.select_trailer(page([node('vi10', 'CLIP')]), '', 'tt0423866'))
         self.assertIsNone(Extractor.select_trailer(data, '', 'tt999'), 'Must not resolve another movie')
 
+    def test_trailer_nodes_and_nullable_metadata(self):
+        data = page([])
+        data['props']['pageProps']['aboveTheFoldData']['primaryVideos'] = [
+            {'video': {'id': 'vi11', 'contentType': {'id': 'INTERVIEW'}}},
+            {'video': {'videoId': 'vi12', 'contentType': {'id': 'TRAILER'}}}]
+        self.assertEqual(Extractor.select_trailer(data, '', 'tt0423866'), 'vi12')
+        self.assertIsNone(Extractor.select_trailer({'props': None}, '', 'tt0423866'))
+        self.assertEqual(Extractor._video_id(URL+'#vi123'), 'vi123')
+
     def test_legacy_json_ld_uses_this_movies_trailer(self):
         data = [{'@type': 'Movie', 'url': 'https://www.imdb.com/title/tt999/', 'trailer': {'embedUrl': 'https://www.imdb.com/video/vi999/'}},
                 {'@type': 'Movie', 'url': URL, 'trailer': {'embedUrl': 'https://www.imdb.com/video/imdb/vi123/'}}]

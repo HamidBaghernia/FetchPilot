@@ -18,7 +18,7 @@ from schedule_ui import SchedulePanel
 from tab_order import ReorderableNotebook
 from scrollable import VerticalScrollPage
 from session_state import SessionState
-from core import Store, Engine, InstanceLock, data_dir, FORMATS, PROXIES, AUTH, validate, work_dir, executable, downloader_available
+from core import Store, Engine, InstanceLock, data_dir, FORMATS, PROXIES, AUTH, INHERIT, media_settings, validate, work_dir, executable, downloader_available
 from media_sources import is_instagram
 
 QUALITIES = ['Up to 240p','Up to 360p','Up to 480p','Up to 720p','Up to 1080p','Up to 1440p','Up to 2160p','Best available']
@@ -232,17 +232,26 @@ class App:
             w.grid(row=row,column=1,sticky='ew',pady=6)
             if browse: ttk.Button(p,text='Browse…',command=lambda:self.browse(key,browse)).grid(row=row,column=2,padx=6)
         line(0,'Download folder','output',browse='dir'); line(1,'Default video quality','quality',QUALITIES)
-        line(2,'Concurrent downloads (1–16)','parallel'); line(3,'Proxy mode','proxy_mode',list(PROXIES)); line(4,'Custom proxy URL','proxy_url')
+        line(2,'Concurrent downloads (1–16)','parallel'); line(3,'YouTube proxy mode','proxy_mode',list(PROXIES)); line(4,'YouTube custom proxy URL','proxy_url')
         ttk.Label(p,text='Begzar system proxy: HTTP 2081. Proxy only: SOCKS5 2080. Tunnel: Direct / tunnel.',style='Muted.TLabel',wraplength=700).grid(row=5,column=1,sticky='w')
-        line(6,'Authentication','auth',AUTH); line(7,'Browser profile (optional)','profile'); line(8,'Netscape cookie file','cookie_file',browse='file')
+        line(6,'YouTube authentication','auth',AUTH); line(7,'YouTube browser profile (optional)','profile'); line(8,'YouTube Netscape cookie file','cookie_file',browse='file')
         ttk.Label(p,text='Sign in to the source site in your browser first. Instagram stories/private posts need cookies from an account with access. Firefox is often easier on Windows.',style='Muted.TLabel',wraplength=650).grid(row=9,column=1,sticky='w')
         line(10,'Automatic retries (0–10)','retries'); line(11,'Rate limit per video (e.g. 2M)','rate')
         line(12,'FFmpeg executable (optional PATH override)','ffmpeg',browse='file'); line(13,'Deno executable (optional PATH override)','deno',browse='file')
-        ttk.Checkbutton(p,text='Automatically start queued jobs on launch (paused jobs remain paused)',variable=self.auto).grid(row=14,column=1,sticky='w',pady=8)
-        bar=ttk.Frame(p); bar.grid(row=15,column=1,sticky='w',pady=8)
+        for row, title, prefix in ((14, 'IMDb', 'imdb'), (21, 'Instagram', 'instagram')):
+            ttk.Separator(p).grid(row=row,column=0,columnspan=3,sticky='ew',pady=(12,5))
+            ttk.Label(p,text=title+' connection and login',style='Muted.TLabel').grid(row=row+1,column=0,columnspan=3,sticky='w')
+            line(row+2,title+' proxy mode',prefix+'_proxy_mode',(INHERIT,*PROXIES))
+            line(row+3,title+' custom proxy URL',prefix+'_proxy_url')
+            line(row+4,title+' Authentication',prefix+'_auth',(INHERIT,*AUTH))
+            line(row+5,title+' browser profile (optional)',prefix+'_profile')
+            line(row+6,title+' Netscape cookie file',prefix+'_cookie_file',browse='file')
+        ttk.Label(p,text='IMDb defaults to Direct / tunnel. Instagram inherits your YouTube proxy by default; select Begzar HTTP or SOCKS5 explicitly if required. Each platform can use a different browser or cookies file. Direct cannot bypass a system-wide VPN tunnel.',style='Muted.TLabel',wraplength=760).grid(row=28,column=0,columnspan=3,sticky='w',pady=8)
+        ttk.Checkbutton(p,text='Automatically start queued jobs on launch (paused jobs remain paused)',variable=self.auto).grid(row=29,column=1,sticky='w',pady=8)
+        bar=ttk.Frame(p); bar.grid(row=30,column=1,sticky='w',pady=8)
         ttk.Button(bar,text='Save / apply settings',style='Primary.TButton',command=self.apply).pack(side='left')
         ttk.Button(bar,text='Check dependencies',command=lambda:self.apply(check_tools=True)).pack(side='left',padx=8)
-        ttk.Label(p,text='Changes to proxy, authentication and tools apply to the next attempt; active downloads keep their current settings.\nQuality caps apply to YouTube/IMDb. Instagram saves the original images and available pre-merged videos.\nOutput is stored per job. Never share cookies or your app data with strangers.',style='Muted.TLabel',wraplength=760).grid(row=16,column=0,columnspan=3,sticky='w',pady=8)
+        ttk.Label(p,text='Changes to proxy, authentication and tools apply to the next attempt; active downloads keep their current settings.\nQuality caps apply to YouTube/IMDb. Instagram saves the original images and available pre-merged videos.\nOutput is stored per job. Never share cookies or your app data with strangers.',style='Muted.TLabel',wraplength=760).grid(row=31,column=0,columnspan=3,sticky='w',pady=8)
 
     def browse(self,key,mode):
         path=filedialog.askdirectory() if mode=='dir' else filedialog.askopenfilename()

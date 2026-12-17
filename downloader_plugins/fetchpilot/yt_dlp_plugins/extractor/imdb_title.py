@@ -27,26 +27,37 @@ class FetchPilotImdbTitleIE(InfoExtractor):
                 return None
             if url.netloc and url.hostname not in ('imdb.com', 'www.imdb.com', 'm.imdb.com'):
                 return None
-            match = re.search(r'(?:/|-)(vi\d{1,20})(?=[/?#]|$)', url.path + '#' + url.fragment)
+            match = re.search(r'(?:/|#|-)(vi\d{1,20})(?=[/?#]|$)', url.path + '#' + url.fragment)
             return match[1] if match else None
         except ValueError:
             return None
 
     @staticmethod
     def _nodes(value):
-        if not isinstance(value, dict):
+        # GraphQL connections, bare arrays and wrapped video nodes.
+        if isinstance(value, list):
+            entries = value
+        elif isinstance(value, dict):
+            entries = next((value[k] for k in ('edges', 'items', 'nodes') if isinstance(value.get(k), list)), [value])
+        else:
             return
-        if isinstance(value.get('edges'), list):
-            for edge in value['edges']:
-                if isinstance(edge, dict) and isinstance(edge.get('node'), dict):
-                    yield edge['node']
-        elif isinstance(value.get('items'), list):
-            yield from (item for item in value['items'] if isinstance(item, dict))
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            node = entry.get('node', entry)
+            if not isinstance(node, dict):
+                continue
+            video = node.get('video')
+            if isinstance(video, dict):
+                node = {**node, **video}
+            yield node
 
     @classmethod
     def select_trailer(cls, data, webpage, title_id):
         """Use title-owned video fields; never choose a recommendation or interview."""
-        page = data.get('props', {}).get('pageProps', {}) if isinstance(data, dict) else {}
+        props = data.get('props') if isinstance(data, dict) else {}
+        page = props.get('pageProps') if isinstance(props, dict) else {}
+        page = page if isinstance(page, dict) else {}
         candidates = []
         for key in ('aboveTheFoldData', 'mainColumnData'):
             section = page.get(key) or {}
@@ -56,7 +67,7 @@ class FetchPilotImdbTitleIE(InfoExtractor):
                 continue
             for field in ('primaryVideos', 'videoStrip', 'videos'):
                 for node in cls._nodes(section.get(field)):
-                    video_id = cls._video_id(node.get('id'))
+                    video_id = next((vid for field in ('id', 'videoId', 'url', 'playbackUrl') if (vid := cls._video_id(node.get(field)))), None)
                     if not video_id:
                         continue
                     content_type = node.get('contentType') or {}
@@ -64,7 +75,7 @@ class FetchPilotImdbTitleIE(InfoExtractor):
                     if not kind and isinstance(content_type, dict):
                         display = content_type.get('displayName') or {}
                         kind = display.get('value', '') if isinstance(display, dict) else str(display)
-                    kind = kind.upper()
+                    kind = str(kind or '').upper()
                     rank = 0 if 'TRAILER' in kind else 1 if 'TEASER' in kind else 2 if not kind and field == 'primaryVideos' else None
                     if rank is not None:
                         candidates.append((rank, len(candidates), video_id))
@@ -85,7 +96,11 @@ class FetchPilotImdbTitleIE(InfoExtractor):
                 if not isinstance(entry, dict):
                     continue
                 owner = str(entry.get('url') or entry.get('@id') or '')
-                if owner and f'/title/{title_id}' not in owner:
+                if owner:
+                    match = re.search(r'/title/(tt\d+)(?:[/?#]|$)', owner)
+                    if not match or match[1] != title_id:
+                        continue
+                elif not any(t in ('Movie', 'TVSeries', 'TVEpisode', 'TVSeason', 'VideoGame') for t in (entry.get('@type') if isinstance(entry.get('@type'), list) else [entry.get('@type')])):
                     continue
                 trailers = entry.get('trailer') or []
                 if isinstance(trailers, dict): trailers = [trailers]
@@ -118,7 +133,7 @@ class FetchPilotImdbTitleIE(InfoExtractor):
             video_id = self.select_trailer(data, webpage, title_id)
             if not video_id:
                 if not data:
-                    raise ExtractorError('IMDb returned an access challenge or unreadable title page. Open this movie page in your browser on the same network/proxy, then select that browser or fresh cookies in Video settings > Authentication and resume.', expected=True)
+                    raise ExtractorError('IMDb returned an access challenge or unreadable title page. Open this movie page in your browser on the same network/proxy, then select that browser or fresh cookies in Video settings > IMDb Authentication and resume.', expected=True)
                 raise ExtractorError('No trailer found for this IMDb title. Paste a direct IMDb trailer video link instead.', expected=True)
             if cache:
                 temporary = cache.with_suffix('.tmp')

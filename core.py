@@ -35,6 +35,7 @@ PROXIES = {'Begzar HTTP (2081)': 'http://127.0.0.1:2081',
            'Begzar SOCKS5 (2080)': 'socks5://127.0.0.1:2080',
            'System / environment': None, 'Direct / tunnel': '', 'Custom': None}
 AUTH = ('None', 'Firefox', 'Chrome', 'Edge', 'Brave', 'Cookies file')
+INHERIT = 'Use YouTube settings'
 META, PROGRESS, FILE = '__VQ_META__', '__VQ_PROGRESS__', '__VQ_FILE__'
 
 
@@ -67,7 +68,30 @@ def defaults():
     return dict(output=str(Path.home() / 'Downloads' / 'VideoQueue'), quality='Up to 720p',
                 parallel=3, proxy_mode='Begzar HTTP (2081)', proxy_url='', auth='None',
                 profile='', cookie_file='', retries=2, ffmpeg='', deno='', rate='',
+                imdb_proxy_mode='Direct / tunnel', imdb_proxy_url='',
+                imdb_auth=INHERIT, imdb_profile='', imdb_cookie_file='',
+                instagram_proxy_mode=INHERIT, instagram_proxy_url='',
+                instagram_auth=INHERIT, instagram_profile='', instagram_cookie_file='',
                 auto_start=False, **weekly.DEFAULTS)
+
+
+def media_settings(job, settings):
+    """Resolve per-platform connection settings without mutating saved settings."""
+    s = dict(settings)
+    ident = job['id']
+    prefix = 'instagram' if is_instagram(job) else 'imdb' if ident.startswith('imdb-') else None
+    if not prefix:
+        return s
+    mode = s.get(prefix + '_proxy_mode', 'Direct / tunnel' if prefix == 'imdb' else INHERIT)
+    if mode != INHERIT:
+        s['proxy_mode'] = mode
+        s['proxy_url'] = s.get(prefix + '_proxy_url', '')
+    auth = s.get(prefix + '_auth', INHERIT)
+    if auth != INHERIT:
+        s['auth'] = auth
+        s['profile'] = s.get(prefix + '_profile', '')
+        s['cookie_file'] = s.get(prefix + '_cookie_file', '')
+    return s
 
 
 def proxy_value(s):
@@ -89,10 +113,14 @@ def validate(s):
     if s['quality'] not in FORMATS or s['auth'] not in AUTH or s['proxy_mode'] not in PROXIES:
         raise ValueError('Invalid setting.')
     proxy_value(s)
+    for prefix in ('imdb', 'instagram'):
+        mode = s.get(prefix + '_proxy_mode', 'Direct / tunnel' if prefix == 'imdb' else INHERIT)
+        auth = s.get(prefix + '_auth', INHERIT)
+        if mode not in (*PROXIES, INHERIT) or auth not in (*AUTH, INHERIT):
+            raise ValueError(f'Invalid {prefix} connection setting.')
+        proxy_value(media_settings({'id': prefix + '-test'}, s))
     if not s['output'].strip():
         raise ValueError('Choose an output folder.')
-    if s['auth'] == 'Cookies file' and not Path(s['cookie_file']).is_file():
-        raise ValueError('Choose an existing Netscape cookies file.')
     if s['rate'] and not re.fullmatch(r'[1-9]\d*(?:\.\d+)?[KMG]?', s['rate'], re.I):
         raise ValueError('Rate must look like 800K or 2M, or be empty.')
     for key in ('ffmpeg', 'deno'):
@@ -383,6 +411,7 @@ def authentication_args(s, cookie_copy):
 
 
 def instagram_command(j, s, cookie_copy=None):
+    s = media_settings(j, s)
     cmd = downloader_command('gallery-dl') + [
         '--config-ignore', '--no-input', '--no-colors', '--directory', './media',
         '--filename', '{post_id}_{num:03}_{media_id}.{extension}',
@@ -395,6 +424,9 @@ def instagram_command(j, s, cookie_copy=None):
         '--Print', 'after:'+MEDIA+'{_path!j}',
         '--Print', 'skip:'+MEDIA+'{_path!j}']
     proxy = proxy_value(s)
+    # gallery-dl uses Requests; socks5h resolves DNS through the chosen SOCKS proxy.
+    if s['proxy_mode'] == 'Begzar SOCKS5 (2080)':
+        proxy = 'socks5h://127.0.0.1:2080'
     if proxy is not None:
         cmd += ['-o', 'extractor.proxy-env=false', '--proxy', proxy]
     cmd += authentication_args(s, cookie_copy)
@@ -404,6 +436,7 @@ def instagram_command(j, s, cookie_copy=None):
 
 def command(j, s, cookie_copy=None):
     if is_instagram(j): return instagram_command(j, s, cookie_copy)
+    s = media_settings(j, s)
     # Relative output template avoids interpreting percent signs in an absolute folder.
     cmd = downloader_command() + ['--ignore-config', '--no-playlist',
            '--no-simulate', '--progress', '--newline', '--progress-delta', '0.2', '--color', 'no_color', '--output-na-placeholder', 'null',
@@ -564,12 +597,11 @@ class Worker:
         code=-1; output=None; last=''; errors=[]; reported_progress=False; reported_bad_progress=False
         gallery = is_instagram(self.j); media = []
         try:
+            s = media_settings(self.j, self.s)
+            platform = 'Instagram' if gallery else 'IMDb' if self.j['id'].startswith('imdb-') else 'YouTube'
+            self.emit('log', f"{platform} connection: {s['proxy_mode']}; authentication: {s['auth']}.")
             with tempfile.TemporaryDirectory(prefix='vq-auth-') as td:
                 copy=None
-                if self.s['auth']=='Cookies file':
-                    copy=Path(td)/'cookies.txt'; shutil.copyfile(self.s['cookie_file'],copy)
-                    try: copy.chmod(0o600)
-                    except OSError: pass
                 cwd=work_dir(self.j); cwd.mkdir(parents=True,exist_ok=True)
                 if gallery:
                     gallery_title = f'Instagram {self.j["url"].split("instagram.com/")[-1].rstrip("/")}'
@@ -580,10 +612,16 @@ class Worker:
                         self.emit('meta', (f'{gallery_title} ({len(manifest["files"])} items saved)', 'instagram-original'))
                         output = str((cwd / 'media').resolve()); code = 0
                         return
+                if s['auth']=='Cookies file':
+                    if not s['cookie_file'] or not Path(s['cookie_file']).is_file():
+                        raise ValueError(f'{platform}: choose an existing Netscape cookies file in Video settings.')
+                    copy=Path(td)/'cookies.txt'; shutil.copyfile(s['cookie_file'],copy)
+                    try: copy.chmod(0o600)
+                    except OSError: pass
                 cmd=self.cmd_factory(self.j,self.s,copy)
                 env=os.environ.copy(); env['PYTHONIOENCODING']='utf-8'; env['PYTHONUNBUFFERED']='1'
                 # Explicit routing should not be undermined by NO_PROXY from the environment.
-                if proxy_value(self.s) is not None:
+                if proxy_value(s) is not None:
                     env={k:v for k,v in env.items() if k.lower() not in ('no_proxy','http_proxy','https_proxy','all_proxy')}
                 with self.lock:
                     if self.cancel.is_set(): return
@@ -637,7 +675,7 @@ class Worker:
                 code=self.p.wait()
                 if code != 0:
                     error = errors[-1] if errors else last
-                    message = friendly_download_error(self.j, self.s, error)
+                    message = friendly_download_error(self.j, s, error)
                     if message != error:
                         errors.append(message); self.emit('log', message)
                 if gallery and errors and code == 0: code = 1
@@ -645,6 +683,7 @@ class Worker:
                     write_collection(cwd / 'media', self.j['id'], media)
                     output = str((cwd / 'media').resolve())
         except Exception as e:
+            code=-1; output=None
             last=f'{type(e).__name__}: {e}'; errors.append(last); self.emit('log',redact(last))
         finally:
             with self.lock:
@@ -667,19 +706,28 @@ def friendly_download_error(job, settings, error):
         refused = any(token in text for token in ('10061', 'connection refused', 'actively refused'))
         prefix = 'Proxy unavailable: ' if refused else 'Proxy connection failed: '
         return (prefix + settings['proxy_mode'] + '. Start/check the selected proxy, or choose '
-                'Video settings > Proxy mode > Direct / tunnel if you use a VPN tunnel. '
+                'the relevant platform proxy in Video settings (Direct / tunnel only if appropriate for that site). '
                 'Save / apply settings, then Resume selected.')
     if job['id'].startswith('imdb-') and any(token in text for token in ('next.js', '403', 'challenge')):
         return ('IMDb returned an access challenge or unreadable page. Open this movie/trailer page in your '
                 'browser on the same network/proxy, confirm it plays, then choose that browser or fresh cookies '
-                'in Video settings > Authentication. Save / apply settings and Resume selected. '
+                'in Video settings > IMDb Authentication. Save / apply settings and Resume selected. '
                 'If it persists, update yt-dlp.')
+    if is_instagram(job):
+        if any(token in text for token in ('429', 'too many requests', 'rate limit')):
+            return ('Instagram rate limit (429): stop and retry later. Reduce parallel downloads. '
+                    'Do not repeatedly retry or change accounts to evade the limit.')
+        if any(token in text for token in ('login', 'sign in', 'challenge', '401', '403', 'cookie', 'private', 'forbidden')):
+            return ('Instagram login/access or cookie error: confirm the content is available to your account '
+                    'in your browser using the same VPN/proxy. Select Instagram Authentication in Video settings '
+                    '(a signed-in browser or a private Netscape cookies file), Save / apply settings and Resume selected. '
+                    'If access is denied or a challenge remains, stop; FetchPilot cannot solve it.')
     return error
 
 
 def retryable(error):
     e=error.lower()
-    if any(x in e for x in ('proxy unavailable:', 'private video','sign in','login','cookies','not available','unavailable','requested format','ffmpeg','no module named','permission','no space','disk full','copyright','drm','age-restricted','403','429')):
+    if any(x in e for x in ('proxy unavailable:', 'private video','sign in','login','cookies','not available','unavailable','requested format','ffmpeg','no module named','permission','no space','disk full','copyright','drm','age-restricted','403','429','rate limit')):
         return False
     return any(x in e for x in ('timed out','timeout','connection','network','proxy','temporar','reset by peer','remote end closed','502','503','504','incomplete','fragment','transport'))
 
