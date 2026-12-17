@@ -22,6 +22,8 @@ Thumbs.db
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+session_state.json
+ui_preferences.json
 *.db
 *.db-*
 *.part
@@ -52,3 +54,4 @@ VideoQueue/
 
 # PyInstaller generated spec (build/ is also ignored)
 /FetchPilot.spec
+/FetchPilot_Codex_Implementation_Plan.md

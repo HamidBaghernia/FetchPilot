@@ -1,6 +1,7 @@
 """Read-only, paginated resource view for a website mirror. Never changes crawl state."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -16,6 +17,34 @@ COLS = [('url', 'Resource URL', 340), ('state', 'Status', 100),
         ('received', 'Received', 90), ('expected', 'Size', 90),
         ('percent', 'Progress', 80), ('path', 'Local path', 220),
         ('error', 'Details', 220)]
+
+
+def open_progress_metadata(path):
+    """Allow the worker to remove a completed progress snapshot while it is read."""
+    if os.name != 'nt':
+        return Path(path).open('r', encoding='utf-8')
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                  ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING.
+    handle = kernel.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x80, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except Exception:
+        kernel.CloseHandle(handle)
+        raise
+    try:
+        return os.fdopen(descriptor, 'r', encoding='utf-8')
+    except Exception:
+        os.close(descriptor)
+        raise
 
 
 def resource_page(job, status='All', search='', page=0, page_size=PAGE_SIZE):
@@ -59,7 +88,8 @@ def resource_page(job, status='All', search='', page=0, page_size=PAGE_SIZE):
         if state in ('pending', 'fetching', 'failed', 'skipped'):
             try:
                 r['received'] = part.stat().st_size
-                meta = json.loads(part.with_suffix('.json').read_text(encoding='utf-8'))
+                with open_progress_metadata(part.with_suffix('.json')) as stream:
+                    meta = json.load(stream)
                 size = meta.get('expected')
                 if meta.get('url') == r['url'] and type(size) is int and size >= r['received']:
                     r['expected'] = size

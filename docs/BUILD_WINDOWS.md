@@ -11,6 +11,7 @@ Use one checkout for source development, running and compiling. The build target
 | Required file | Official source / instructions |
 |---|---|
 | `yt-dlp.exe` | [Standalone x64 release](https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe) ([release checksums](https://github.com/yt-dlp/yt-dlp/releases)) |
+| `gallery-dl.exe` | [Official gallery-dl releases](https://github.com/mikf/gallery-dl/releases) (Instagram images, videos and stories) |
 | `ffmpeg.exe`, `ffprobe.exe` | [FFmpeg download page](https://ffmpeg.org/download.html#build-windows), [Gyan builds](https://www.gyan.dev/ffmpeg/builds/); extract both EXEs from a static build's `bin` folder |
 | `deno.exe` | [Deno releases](https://github.com/denoland/deno/releases); extract the Windows x64 ZIP |
 
@@ -30,7 +31,7 @@ If already installed via WinGet, use `where.exe ffmpeg`, `where.exe ffprobe`, `w
 | Update yt-dlp | `update_downloader.bat` |
 | Create source-mode desktop shortcut | `create_desktop_shortcut.bat` |
 
-After editing code, test in source mode, close the app and double-click `build_windows.bat`. It installs build requirements (PyInstaller) into the same `.venv`, finds external tools, compiles a windowed one-directory build, includes the FetchPilot icon and assets, copies and version-checks the four video executables, and launches an isolated GUI smoke test. The smoke test uses temporary databases and does not read or change your real queues. The old successful output is kept until the new staged build passes the checks. Close all running copies before rebuilding; Windows can lock executables and supporting DLLs.
+After editing code, test in source mode, close the app and double-click `build_windows.bat`. It installs build requirements (PyInstaller) into the same `.venv`, finds external tools, compiles a windowed one-directory build, includes the FetchPilot icon and assets, copies and version-checks the five media executables, and launches an isolated GUI smoke test. The smoke test uses temporary databases and does not read or change your real queues. The old successful output is kept until the new staged build passes the checks. Close all running copies before rebuilding; Windows can lock executables and supporting DLLs.
 
 The result is `dist/FetchPilot/FetchPilot.exe`. Use `run_compiled.bat` or open that EXE. The source launcher always runs the current Python code, whereas the compiled launcher runs the last successful build. Rebuild whenever Python code, bundled packages or assets change. You do not need to run setup again after every code edit.
 

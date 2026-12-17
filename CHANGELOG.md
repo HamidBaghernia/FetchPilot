@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Fix IMDb movie-page URLs being rejected by Add to queue; resolve their featured trailer on start and retain that trailer selection for resume.
+- Explain unavailable proxy settings separately from IMDb access challenges, with the exact settings and resume steps.
+- Allow completed website progress snapshots to be removed while the resource panel reads them on Windows.
+
+- Add IMDb trailer links to the video queue, preserving quality caps and existing YouTube behavior.
+- Add Instagram image/video posts, reels, carousels and current stories through gallery-dl, with ordered collection folders, cookie authentication, retained partial media and duplicate protection.
+
+- Keep shutdown responsive, cancel website finalization between resources and copy chunks, and resume saved rendering work without repeating completed downloads.
+- Reuse unchanged offline binary files and replace rendered outputs atomically; retain existing manifest data through additive migration.
+- Checkpoint partial transfers and UI drafts every two seconds; retain queues, applied settings and tab order in the existing data location.
+- Add draggable tabs, automatic scrolling on every tab, URL Paste buttons, and one-click clearing of completed video/file entries while keeping downloaded files.
+
 ## 2.3.3 — Windows build workflow
 
 - Added one-folder Windows x64 PyInstaller build, isolated GUI smoke check, source/compiled launchers and test script.

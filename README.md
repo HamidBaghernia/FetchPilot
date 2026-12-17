@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20first-lightgrey" alt="Windows first">
 </p>
 
-FetchPilot is a Python desktop download manager with three independent engines for YouTube videos, direct HTTP(S) files, and offline website archives. It combines persistent queues, configurable parallel jobs, proxy support, pause/resume, and weekly download windows in a single Tkinter interface.
+FetchPilot is a Python desktop download manager with three independent engines for YouTube videos, IMDb trailers and Instagram media; direct HTTP(S) files; and offline website archives. It combines persistent queues, configurable parallel jobs, proxy support, pause/resume, and weekly download windows in a single Tkinter interface.
 
 **Current release:** 2.3.3 (source distribution). Windows 10/11 is the primary target; Linux and macOS can run the Python source with Tk installed. A compiled EXE is not included; the repository contains a Windows build script.
 
@@ -29,7 +29,7 @@ FetchPilot is a Python desktop download manager with three independent engines f
 | Browser-cookie authentication | Yes | — | — |
 | Offline links and incremental site revisions | — | — | Yes |
 
-- Videos: powered by yt-dlp, with FFmpeg for merging audio/video and Deno for supported JavaScript challenges. Only individual video links are supported, not playlist expansion.
+- Video downloads: YouTube and IMDb trailer video links use yt-dlp, with FFmpeg for merging audio/video and Deno for YouTube JavaScript challenges. Instagram posts, reels and stories use gallery-dl, saving images, videos and mixed carousels together in an ordered collection folder. Instagram uses available original images and pre-merged videos; the video quality cap applies to YouTube/IMDb. YouTube playlists and Instagram profiles are not expanded.
 - Files: direct HTTP(S) transfers with range requests and validator-aware resume; server support is required for partial continuation.
 - Websites: same-host crawling by default, optional subdomains, sitemap discovery, robots.txt checks, crawl limits, local HTML/CSS links and persistent per-site manifests. Primarily for static and server-rendered sites, not a browser-based SPA archiver.
 
@@ -51,7 +51,7 @@ FetchPilot is a Python desktop download manager with three independent engines f
 
 ### Build a Windows executable
 
-Keep source and local executable in one folder. After setup, place the standalone `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in `tools/` (or install portable tools on PATH). Double-click `build_windows.bat` to install build requirements, compile and smoke-test a new executable. Run `run_compiled.bat` to open it. After code changes, test with `start_windows.bat`, close the app, and rebuild. The output is `dist/FetchPilot/FetchPilot.exe`; distribute the entire folder, not only the EXE. All local binaries and build output are ignored by Git.
+Keep source and local executable in one folder. After setup, place the standalone `yt-dlp.exe`, `gallery-dl.exe`, `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in `tools/` (or install portable tools on PATH). Double-click `build_windows.bat` to install build requirements, compile and smoke-test a new executable. Run `run_compiled.bat` to open it. After code changes, test with `start_windows.bat`, close the app, and rebuild. The output is `dist/FetchPilot/FetchPilot.exe`; distribute the entire folder, not only the EXE. All local binaries and build output are ignored by Git.
 
 **[Full Windows build and development guide](docs/BUILD_WINDOWS.md)** · `run_tests.bat` runs the regression suite.
 
@@ -79,6 +79,16 @@ Native macOS behavior is not verified. Windows-specific batch scripts are not ne
 7. For a website mirror, use **Open offline website** to browse the saved pages or **Revise / update selected** to check for updated/new content. Keep `.vq-mirror` for resuming and updating.
 
 See the [complete user guide](docs/USER_GUIDE.md) for proxy setup, authentication, resume behavior, crawl limits and troubleshooting.
+
+### IMDb trailers and Instagram
+
+Use the existing **Video downloads** tab. Paste an IMDb movie page such as `https://www.imdb.com/title/tt0423866/` or a direct trailer/video URL such as `https://www.imdb.com/video/vi3516832537/`. Movie pages queue immediately and resolve to the title's featured trailer when started, using the selected proxy and browser cookies. The resolved trailer is saved with the job so resume keeps the same video. If no trailer is listed, use a direct trailer link. Title-page share links containing a `vi…` video ID also work.
+
+IMDb may present a browser challenge, which currently causes yt-dlp's “Unable to extract next.js data” error. Open the trailer in your browser on the same network/proxy, then select that browser or a fresh cookie export under **Video settings → Authentication** and resume. See the [upstream IMDb issue](https://github.com/yt-dlp/yt-dlp/issues/16346). Anonymous IMDb access was blocked during live verification; authenticated downloads still need verification with your session.
+
+For Instagram, paste a `/p/CODE/`, `/reel/CODE/`, `/stories/USERNAME/STORY_ID/` or `/stories/USERNAME/` link. A post link saves every carousel item, even if its share link selects a later image. A username story link saves a snapshot of all currently available stories; a story-ID link saves that story only. Each link gets an `Instagram [instagram-…]` folder containing numbered media files and `collection.json`, which records extraction order. The queue title shows the number of saved items; Instagram does not report stream speed/ETA or an overall percentage while running.
+
+Run `setup_windows.bat` after updating source to install gallery-dl. Under **Video settings → Authentication**, select your signed-in browser or a Netscape cookies file for Instagram stories/private posts. Public posts may also require login. Only content visible to that account can be fetched; expired stories cannot be recovered. Pause/resume keeps saved items and partial files, subject to server support and content remaining available. Existing completed collections are skipped by duplicate protection; story collections are snapshots, not automatically refreshed subscriptions.
 
 ## Upgrading from VideoQueue / FetchPilot
 

@@ -4,6 +4,24 @@ Current public release: 2.3.3. The historical upgrade instructions below explain
 
 Contact: [baghernia@gmail.com](mailto:baghernia@gmail.com).
 
+## IMDb trailers and Instagram media
+
+The existing **Video downloads** queue also accepts IMDb movie pages, trailer video URLs and Instagram posts, reels and stories. Paste a movie URL such as `https://www.imdb.com/title/tt0423866/` directly into the queue. It is added immediately; when started, FetchPilot resolves its featured trailer using the same proxy/authentication settings as the video download. The selected trailer is saved in the job's partial directory, so pause/resume does not switch videos if IMDb changes the featured trailer. If the title has no trailer, the error asks for a direct `/video/vi…/` link. Older IMDb video-player links and title-page share links with a `vi…` fragment are normalized to the trailer URL.
+
+IMDb may require browser cookies after its access challenge. If you see “Unable to extract next.js data” or an IMDb challenge message, open the trailer in your browser using the same network/proxy, wait for the page to load, then select that browser or a fresh cookie export in **Video settings → Authentication** and resume. This is a [known upstream limitation](https://github.com/yt-dlp/yt-dlp/issues/16346); FetchPilot does not solve the challenge itself. Anonymous live verification was blocked; authenticated IMDb and Instagram still require testing with your session.
+
+“Unable to connect to proxy” at `127.0.0.1:2081` means the selected Begzar proxy is not accepting connections. Start that proxy, or select **Video settings → Proxy mode → Direct / tunnel** if using a VPN tunnel, click **Save / apply settings**, then **Resume selected**. Connecting a VPN does not necessarily start a local HTTP proxy. A refusal is reported as a proxy-settings error, separately from IMDb's access challenge.
+
+Instagram `/p/CODE/`, `/reel/CODE/` and `/tv/CODE/` links save all images and videos in that post, including mixed carousels. `/stories/USERNAME/ID/` saves one story; `/stories/USERNAME/` saves all stories currently available to the signed-in account. Profiles, highlights and shortened share links are not expanded; open the content and copy its full post/story URL.
+
+Run `setup_windows.bat` to install the new gallery-dl dependency. Source mode uses its Python module; compiled mode needs `tools/gallery-dl.exe` beside FetchPilot.exe (rebuild to include the new source). Instagram-only queues do not require FFmpeg, FFprobe, Deno or yt-dlp. YouTube/IMDb retain the existing yt-dlp workflow. Deno is checked for YouTube only.
+
+For stories/private posts, sign in to Instagram in your normal browser, then choose that browser under **Video settings → Authentication** (or supply a Netscape cookies file). Public posts may require cookies too. These authentication and proxy settings apply to the next attempt. Cookies files are copied privately for each worker, and the original export is never rewritten. No Instagram password is requested.
+
+Each Instagram job produces an `Instagram [instagram-…]` folder containing media named by post ID, item position and media ID, plus `collection.json` listing the files in extraction order. The **Quality cap** column shows **Original**; quality settings apply to YouTube/IMDb only. Gallery downloads use available original images and pre-merged videos. The title shows saved item counts; speed, ETA and percentage are unavailable while running. **Open file / folder** opens the completed collection folder.
+
+Pause/resume preserves saved media and partial files. A failed or interrupted job remains unfinished until extraction succeeds and every reported item is present; completed collections move into place as a unit. Duplicate protection and **Clear completed** retain completed media. Username story collections are snapshots, not subscriptions; saving new stories requires a new individual story link or moving the previous snapshot aside and removing its queue entry. Removed/expired stories cannot be recovered, and resumed extraction depends on the content still being available to the account.
+
 ## Branding release 2.3.1
 
 **Download. Resume. Schedule. Archive.**
@@ -48,6 +66,24 @@ cd C:\Users\you\FetchPilot
 ```
 
 4. Launch `start_windows.bat`. Open **Website settings** first and choose the destination and network settings; then **Website downloads**. Add one or more seed URLs, press Start / resume all. Use the existing video and file tabs as before.
+
+## Tab order
+
+Drag a tab heading left or right to arrange the tabs as you prefer. Your order is saved for your user account and restored on the next launch. Press Escape or release outside the tab headings to cancel a drag. Clicking tabs and using the arrow keys still switches between them normally.
+
+Every tab shows a vertical scrollbar automatically when its content is taller than the window. Use the scrollbar or mouse wheel to reach the lower controls; the scrollbar hides when everything fits. Tables and text areas keep their own scrolling. Moving keyboard focus to a control also scrolls it into view.
+
+The **Paste** button to the right of each download tab's URL box copies clipboard text into that box. It keeps existing text and places the new text on a new line. Review the URLs, then click **Add to queue** when ready.
+
+In Video downloads and File downloads, **Clear completed** beside **Remove…** clears all completed queue entries immediately, without a confirmation or selection. Downloaded files and duplicate history are retained. Unfinished entries and jobs with active workers stay in the queue, even when filters or search hide them.
+
+## Saving state and closing
+
+Queue changes and download progress are committed to the local databases during operation. File and website transfers checkpoint partial bytes every two seconds and when they stop. Unsent URL text, settings and schedule drafts, filters, window size and selected tab are saved every two seconds when changed, and once when closing. Tab order is saved immediately. Restored settings drafts still require **Save / apply**; restoring a draft never enables a schedule or starts downloads by itself. Session files stay in the existing app-data directory alongside the queues.
+
+Closing signals workers to stop and keeps the window responsive with a progress indicator. It does not rebuild the entire website archive at exit. An in-flight network read, HTML parse or disk operation can still take a few seconds to finish safely. Keep the application open until it exits; force-ending it can lose edits since the latest checkpoint.
+
+Website projects show **Finalizing** while producing their offline files. Pausing, a schedule stopping, or closing preserves raw resources and pending finalization in the manifest. Resume continues unfinished rendering without downloading already-fetched sources again. Updated outputs replace previous files atomically, and unchanged binary outputs are reused. The previous offline archive remains usable where available; a new archive is ready only after finalization finishes. Existing manifests upgrade in place without clearing resources, queues or downloaded files.
 
 ## Website controls
 

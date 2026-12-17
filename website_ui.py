@@ -23,7 +23,7 @@ class WebsitePaneMixin:
         q.columnconfigure(0,weight=1); q.rowconfigure(5,weight=1)
         ttk.Label(q,text='Website starting URLs (HTTP/S; one per line)').grid(row=0,column=0,sticky='w')
         ttk.Label(q,textvariable=self.schedule_label,style='Muted.TLabel').grid(row=0,column=0,sticky='e')
-        self.paste=tk.Text(q,height=3,wrap='word',font=('Segoe UI',10)); self.paste.grid(row=1,column=0,sticky='ew',pady=5)
+        self.build_url_input(q,height=3,pady=5)
         a=ttk.Frame(q); a.grid(row=2,column=0,sticky='ew',pady=5)
         ttk.Button(a,text='Add to queue',command=self.add,style='Primary.TButton').pack(side='left')
         ttk.Button(a,text='Import TXT…',command=self.import_txt).pack(side='left',padx=5)
@@ -34,7 +34,7 @@ class WebsitePaneMixin:
         for name,cmd in [('Start / resume all',self.start_all),('Pause all',self.engine.pause_all),('Resume selected',self.resume_selected),('Pause selected',lambda:self.engine.pause(self.selection())),('Revise / update selected',self.revise),('Remove…',self.remove)]:
             ttk.Button(b,text=name,command=cmd).pack(side='left',padx=(0,4))
         c=ttk.Frame(q); c.grid(row=4,column=0,sticky='ew')
-        ttk.Label(c,text='Filter:').pack(side='left'); ttk.Combobox(c,textvariable=self.filter,values=['All','Queued','Downloading','Pausing','Paused','Failed','Completed','Completed with errors'],state='readonly',width=19).pack(side='left',padx=4)
+        ttk.Label(c,text='Filter:').pack(side='left'); ttk.Combobox(c,textvariable=self.filter,values=['All','Queued','Downloading','Finalizing','Pausing','Paused','Failed','Completed','Completed with errors'],state='readonly',width=19).pack(side='left',padx=4)
         ttk.Label(c,text='Search:').pack(side='left'); ttk.Entry(c,textvariable=self.search,width=22).pack(side='left',padx=4)
         ttk.Button(c,text='Queue order',command=self.queue_order).pack(side='left')
         split=ttk.Panedwindow(q,orient='vertical'); split.grid(row=5,column=0,sticky='nsew',pady=5)
@@ -44,7 +44,7 @@ class WebsitePaneMixin:
         for k,h,w in cols:
             self.column_titles[k]=h; self.tree.heading(k,text=h,command=lambda col=k:self.sort_by(col)); self.tree.column(k,width=w,minwidth=60,stretch=k=='title')
         self.tree.grid(row=0,column=0,sticky='nsew'); v=ttk.Scrollbar(table,orient='vertical',command=self.tree.yview); v.grid(row=0,column=1,sticky='ns'); h=ttk.Scrollbar(table,orient='horizontal',command=self.tree.xview); h.grid(row=1,column=0,sticky='ew'); self.tree.configure(yscrollcommand=v.set,xscrollcommand=h.set)
-        for state,color in [('Failed','#b42318'),('Completed','#13734c'),('Completed with errors','#a65e00'),('Downloading','#225bc5')]: self.tree.tag_configure(state,foreground=color)
+        for state,color in [('Failed','#b42318'),('Completed','#13734c'),('Completed with errors','#a65e00'),('Downloading','#225bc5'),('Finalizing','#225bc5')]: self.tree.tag_configure(state,foreground=color)
         self.tree.bind('<<TreeviewSelect>>',lambda _:self.on_website_selected()); self.tree.bind('<Double-1>',lambda e:self.open_selected() if self.tree.identify_region(e.x,e.y)=='cell' else None)
         for event,callback in [('<ButtonPress-1>',self.drag_press),('<B1-Motion>',self.drag_motion),('<ButtonRelease-1>',self.drag_release),('<Escape>',self.drag_cancel)]: self.tree.bind(event,callback,add='+')
         self.resources=ResourcePanel(split,self); split.add(self.resources.frame,weight=2)
@@ -99,7 +99,7 @@ class WebsitePaneMixin:
             # Only open HTML; binary entry points are opened as folders.
             if p.suffix.lower() not in ('.html','.htm'): self.open_folder(root)
             else: self._open_path(p)
-        except OSError: self.status.set('Offline start page not yet available. Pause or finish crawl to rebuild links.')
+        except OSError: self.status.set('Offline start page not yet available. Resume the project to finish rebuilding offline links.')
     def show_log(self):
         if not self.selection(): return
         j=self.store.get(self.selection()[0]); win=tk.Toplevel(self.root); win.title('Website crawl report'); text=tk.Text(win,wrap='word',width=110,height=27); text.pack(fill='both',expand=True)

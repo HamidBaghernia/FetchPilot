@@ -3,6 +3,8 @@ from __future__ import annotations
 import ctypes
 import schedule as weekly
 from duplicates import DiskIndex, history_init
+from media_sources import (COLLECTION, MEDIA, canonical_media, is_instagram, collection_target,
+                           write_collection, validate_collection)
 import json
 import math
 import os
@@ -42,7 +44,7 @@ def data_dir():
 
 
 def canonical(raw):
-    """Only individual YouTube videos; discard playlist/tracking parameters."""
+    """Individual YouTube/IMDb videos and Instagram posts/story collections."""
     try:
         u = urlsplit(raw.strip())
         if u.scheme not in ('http', 'https') or u.username or u.password or u.port is not None:
@@ -55,7 +57,7 @@ def canonical(raw):
             vid = (parse_qs(u.query).get('v', [''])[0] if p == ['watch'] else
                    p[1] if len(p) == 2 and p[0] in ('shorts', 'live', 'embed', 'v') else '')
         else:
-            return None
+            return canonical_media(raw)
         return (vid, 'https://www.youtube.com/watch?v=' + vid) if ID.fullmatch(vid) else None
     except ValueError:
         return None
@@ -181,9 +183,15 @@ class Store:
         for r in self.db.execute('SELECT target FROM download_history WHERE identity=?',(identity,)):
             p=Path(r['target'])
             if p.is_file(): return p
+            if identity.startswith('instagram-') and p.is_dir():
+                try: validate_collection(p, identity); return p
+                except OSError: pass
         return None
 
     def disk_match(self, j, index=None):
+        if is_instagram(j):
+            target = collection_target(j)
+            return self.history_match(j['id']) or (target if target.exists() else None)
         return self.history_match(self.identity(j)) or (index or DiskIndex(j['output'])).video(j['id'])
 
     def duplicate_before_start(self, j):
@@ -278,6 +286,18 @@ class Store:
             src, dst = Path(j['source']), Path(j['target'])
             if not j['source'] or not j['target']:
                 raise OSError('Missing completion paths.')
+            if is_instagram(j):
+                if src.resolve() != (work_dir(j) / 'media').resolve() or dst != collection_target(j):
+                    raise OSError('Invalid Instagram completion paths.')
+                if src.exists():
+                    validate_collection(src, vid)
+                    if dst.exists(): raise OSError('Destination already exists; refusing to overwrite it.')
+                    if self.history_match(vid): raise OSError('Duplicate Instagram collection on disk.')
+                    # The collection is on the output filesystem; rename it as a unit.
+                    src.rename(dst)
+                validate_collection(dst, vid)
+                self.mark_completed(j)
+                return
             if src.is_file():
                 match=self.disk_match(j)
                 if match and not (dst.is_file() and os.path.samefile(src,dst) and os.path.samefile(match,dst)):
@@ -301,6 +321,13 @@ class Store:
     def complete(self, vid, filepath):
         j = self.get(vid)
         src = Path(filepath).resolve()
+        if is_instagram(j):
+            if src != (work_dir(j) / 'media').resolve():
+                raise OSError('Downloader reported an invalid Instagram output directory.')
+            validate_collection(src, vid)
+            self.update(vid, state='Finalizing', source=str(src), target=str(collection_target(j)))
+            self.finish_move(vid)
+            return
         if src.parent != work_dir(j).resolve() or not src.is_file() or src.stat().st_size == 0:
             raise OSError('Downloader did not report a valid non-empty output file.')
         root = Path(j['output'])
@@ -329,23 +356,54 @@ def executable(name, override=''):
     return str(local) if local.is_file() else shutil.which(name)
 
 
-def downloader_command():
+def downloader_command(name='yt-dlp'):
     if getattr(sys, 'frozen', False):
-        path = executable('yt-dlp')
+        path = executable(name)
         if not path:
-            raise RuntimeError('Missing yt-dlp executable. Install tools/yt-dlp.exe beside FetchPilot.exe.')
+            raise RuntimeError(f'Missing {name} executable. Install tools/{name}.exe beside FetchPilot.exe.')
         return [path]
-    return [sys.executable, '-u', '-m', 'yt_dlp']
+    return [sys.executable, '-u', '-m', name.replace('-', '_')]
 
 
-def downloader_available():
+def downloader_available(name='yt-dlp'):
     if getattr(sys, 'frozen', False):
-        return bool(executable('yt-dlp'))
+        return bool(executable(name))
     import importlib.util
-    return importlib.util.find_spec('yt_dlp') is not None
+    return importlib.util.find_spec(name.replace('-', '_')) is not None
+
+
+def authentication_args(s, cookie_copy):
+    if s['auth'] == 'Cookies file':
+        if not cookie_copy: raise ValueError('Missing private cookie copy.')
+        return ['--cookies', str(cookie_copy)]
+    if s['auth'] != 'None':
+        spec = s['auth'].lower() + (':'+s['profile'] if s['profile'] else '')
+        return ['--cookies-from-browser', spec]
+    return []
+
+
+def instagram_command(j, s, cookie_copy=None):
+    cmd = downloader_command('gallery-dl') + [
+        '--config-ignore', '--no-input', '--no-colors', '--directory', './media',
+        '--filename', '{post_id}_{num:03}_{media_id}.{extension}',
+        '--windows-filenames', '--retries', '5', '--http-timeout', '30',
+        '-o', 'extractor.instagram.videos=merged',
+        '-o', 'extractor.instagram.order-files=asc',
+        '-o', 'extractor.instagram.order-posts=asc',
+        '-o', 'extractor.cookies-update=false',
+        '-o', 'cache.file=":memory:"',
+        '--Print', 'after:'+MEDIA+'{_path!j}',
+        '--Print', 'skip:'+MEDIA+'{_path!j}']
+    proxy = proxy_value(s)
+    if proxy is not None:
+        cmd += ['-o', 'extractor.proxy-env=false', '--proxy', proxy]
+    cmd += authentication_args(s, cookie_copy)
+    if s['rate']: cmd += ['--limit-rate', s['rate']]
+    return cmd + ['--', j['url']]
 
 
 def command(j, s, cookie_copy=None):
+    if is_instagram(j): return instagram_command(j, s, cookie_copy)
     # Relative output template avoids interpreting percent signs in an absolute folder.
     cmd = downloader_command() + ['--ignore-config', '--no-playlist',
            '--no-simulate', '--progress', '--newline', '--progress-delta', '0.2', '--color', 'no_color', '--output-na-placeholder', 'null',
@@ -359,12 +417,11 @@ def command(j, s, cookie_copy=None):
            '-f', j['format_id'] or FORMATS[j['quality']], '-o', '%(id)s.%(ext)s']
     proxy = proxy_value(s)
     if proxy is not None: cmd += ['--proxy', proxy]
-    if s['auth'] == 'Cookies file':
-        if not cookie_copy: raise ValueError('Missing private cookie copy.')
-        cmd += ['--cookies', str(cookie_copy)]
-    elif s['auth'] != 'None':
-        spec = s['auth'].lower() + (':'+s['profile'] if s['profile'] else '')
-        cmd += ['--cookies-from-browser', spec]
+    cmd += authentication_args(s, cookie_copy)
+    if j['id'].startswith('imdb-tt'):
+        base = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+        cmd += ['--no-plugin-dirs', '--plugin-dirs', str(base / 'downloader_plugins'),
+                '--extractor-args', 'fetchpilotimdbtitle:selection_cache=.imdb-trailer.json']
     ff = executable('ffmpeg', s['ffmpeg'])
     if ff: cmd += ['--ffmpeg-location', ff]
     deno = executable('deno', s['deno'])
@@ -474,6 +531,14 @@ class Worker:
     def emit(self,kind,value): self.events.put((self.j['id'],kind,value))
     def start(self): self.thread.start()
 
+    def save_format(self, cwd, title, fmt):
+        # Persist before emitting, so an abrupt exit retains resume metadata.
+        tmpfile = cwd / '.format.tmp'
+        with tmpfile.open('w', encoding='utf-8') as f:
+            json.dump({'title': title, 'format_id': fmt}, f); f.flush(); os.fsync(f.fileno())
+        os.replace(tmpfile, cwd / '.format.json')
+        self.emit('meta', (title, fmt))
+
     def _kill(self):
         if self.p is None: return
         try:
@@ -485,10 +550,19 @@ class Worker:
 
     def stop(self):
         self.cancel.set()
-        with self.lock: self._kill()
+        # Process creation/cleanup can hold this lock for seconds. Never wait
+        # for it on the Tk thread when pausing or closing the application.
+        if self.lock.acquire(blocking=False):
+            try: self._kill()
+            finally: self.lock.release()
+        else:
+            def terminate():
+                with self.lock: self._kill()
+            threading.Thread(target=terminate,name='stop-'+self.j['id'],daemon=True).start()
 
     def run(self):
         code=-1; output=None; last=''; errors=[]; reported_progress=False; reported_bad_progress=False
+        gallery = is_instagram(self.j); media = []
         try:
             with tempfile.TemporaryDirectory(prefix='vq-auth-') as td:
                 copy=None
@@ -497,6 +571,15 @@ class Worker:
                     try: copy.chmod(0o600)
                     except OSError: pass
                 cwd=work_dir(self.j); cwd.mkdir(parents=True,exist_ok=True)
+                if gallery:
+                    gallery_title = f'Instagram {self.j["url"].split("instagram.com/")[-1].rstrip("/")}'
+                    self.save_format(cwd, gallery_title, 'instagram-original')
+                    self.emit('progress', (-1, 0, -1))
+                    if (cwd / 'media' / COLLECTION).is_file():
+                        manifest = validate_collection(cwd / 'media', self.j['id'])
+                        self.emit('meta', (f'{gallery_title} ({len(manifest["files"])} items saved)', 'instagram-original'))
+                        output = str((cwd / 'media').resolve()); code = 0
+                        return
                 cmd=self.cmd_factory(self.j,self.s,copy)
                 env=os.environ.copy(); env['PYTHONIOENCODING']='utf-8'; env['PYTHONUNBUFFERED']='1'
                 # Explicit routing should not be undermined by NO_PROXY from the environment.
@@ -517,16 +600,22 @@ class Worker:
                         line=raw.rstrip('\r\n')
                         if not line.strip(): continue
                         try:
+                            if gallery and line.startswith(MEDIA):
+                                p = Path(json.loads(line[len(MEDIA):]))
+                                p = (cwd / p).resolve() if not p.is_absolute() else p.resolve()
+                                if p.parent != (cwd / 'media').resolve():
+                                    raise OSError('Instagram reported a file outside its media directory.')
+                                if p.name not in media:
+                                    media.append(p.name)
+                                    self.emit('log', f'Instagram: {len(media)} media item(s) saved or retained.')
+                                    self.emit('meta', (f'{gallery_title} ({len(media)} items saved)', 'instagram-original'))
+                                continue
                             if line.startswith(META):
                                 title,fmt=decode_parts(line,META)
                                 if not isinstance(fmt,str) or not fmt: raise ValueError('Missing selected format')
                                 # Keep an on-disk format lock as well as the queue database.
                                 # The GUI may not have processed the event when power is lost.
-                                lockfile=cwd/'.format.json'; tmpfile=cwd/'.format.tmp'
-                                with tmpfile.open('w',encoding='utf-8') as f:
-                                    json.dump({'title':title,'format_id':fmt},f); f.flush(); os.fsync(f.fileno())
-                                os.replace(tmpfile,lockfile)
-                                self.emit('meta',(title,fmt)); continue
+                                self.save_format(cwd, title, fmt); continue
                             if line.startswith(FILE):
                                 p=Path(decode_parts(line,FILE)[0]); output=str((cwd/p).resolve() if not p.is_absolute() else p.resolve()); continue
                             if line.startswith(PROGRESS):
@@ -542,10 +631,19 @@ class Worker:
                                 continue
                         except (ValueError,TypeError,IndexError): pass
                         last=line[:1000]
-                        if 'ERROR:' in line: errors.append(last)
+                        if 'ERROR:' in line or (gallery and '[error]' in line.lower()): errors.append(last)
                         # Keep diagnostics in memory only, redact URLs (may contain signed tokens).
                         self.emit('log',redact(last))
                 code=self.p.wait()
+                if code != 0:
+                    error = errors[-1] if errors else last
+                    message = friendly_download_error(self.j, self.s, error)
+                    if message != error:
+                        errors.append(message); self.emit('log', message)
+                if gallery and errors and code == 0: code = 1
+                if gallery and code == 0 and not self.cancel.is_set():
+                    write_collection(cwd / 'media', self.j['id'], media)
+                    output = str((cwd / 'media').resolve())
         except Exception as e:
             last=f'{type(e).__name__}: {e}'; errors.append(last); self.emit('log',redact(last))
         finally:
@@ -563,9 +661,25 @@ def redact(s):
     return re.sub(r'https?://[^\s<>\]\)]+','[URL]',str(s))[:1000]
 
 
+def friendly_download_error(job, settings, error):
+    text = error.lower()
+    if any(token in text for token in ('unable to connect to proxy', 'cannot connect to proxy', 'proxyerror')):
+        refused = any(token in text for token in ('10061', 'connection refused', 'actively refused'))
+        prefix = 'Proxy unavailable: ' if refused else 'Proxy connection failed: '
+        return (prefix + settings['proxy_mode'] + '. Start/check the selected proxy, or choose '
+                'Video settings > Proxy mode > Direct / tunnel if you use a VPN tunnel. '
+                'Save / apply settings, then Resume selected.')
+    if job['id'].startswith('imdb-') and any(token in text for token in ('next.js', '403', 'challenge')):
+        return ('IMDb returned an access challenge or unreadable page. Open this movie/trailer page in your '
+                'browser on the same network/proxy, confirm it plays, then choose that browser or fresh cookies '
+                'in Video settings > Authentication. Save / apply settings and Resume selected. '
+                'If it persists, update yt-dlp.')
+    return error
+
+
 def retryable(error):
     e=error.lower()
-    if any(x in e for x in ('private video','sign in','login','cookies','not available','unavailable','requested format','ffmpeg','no module named','permission','no space','disk full','copyright','drm','age-restricted','403','429')):
+    if any(x in e for x in ('proxy unavailable:', 'private video','sign in','login','cookies','not available','unavailable','requested format','ffmpeg','no module named','permission','no space','disk full','copyright','drm','age-restricted','403','429')):
         return False
     return any(x in e for x in ('timed out','timeout','connection','network','proxy','temporar','reset by peer','remote end closed','502','503','504','incomplete','fragment','transport'))
 
@@ -639,23 +753,41 @@ class Engine:
         self.running=True
 
     def pause(self,ids):
+        inactive=[]
         for vid in ids:
-            j=self.store.get(vid)
-            if not j: continue
             if vid in self.workers:
+                if not self.store.get(vid): continue
                 self.schedule_stops.discard(vid)
                 self.store.update(vid,state='Pausing'); self.workers[vid].stop()
-            elif j['state'] in ('Queued','Retry wait'):
-                self.store.update(vid,state='Paused',due=0,speed=0,eta=-1)
+            else: inactive.append((vid,))
+        # A large queue needs one durable transaction, rather than a disk sync
+        # for every inactive entry during Pause all / shutdown.
+        if inactive:
+            with self.store.db:
+                self.store.db.executemany("UPDATE jobs SET state='Paused',due=0,speed=0,eta=-1 WHERE id=? AND state IN ('Queued','Retry wait')",inactive)
 
     def pause_all(self):
         self.running=False; self.hold_schedule(True); self.pause([j['id'] for j in self.store.rows()])
 
+    def event_batch(self, limit=100):
+        """Bound UI work and coalesce redundant progress within this batch."""
+        batch=[]; progress={}
+        for _ in range(limit):
+            try: event=self.events.get_nowait()
+            except queue.Empty: break
+            ident,kind,_=event
+            if kind=='progress':
+                if ident in progress:
+                    batch[progress[ident]]=event
+                    continue
+                progress[ident]=len(batch)
+            elif kind=='done': progress.pop(ident,None)
+            batch.append(event)
+        return batch
+
     def tick(self):
         allowed=self.schedule_gate()
-        while True:
-            try: vid,kind,value=self.events.get_nowait()
-            except queue.Empty: break
+        for vid,kind,value in self.event_batch():
             if vid not in self.workers: continue
             j=self.store.get(vid)
             if not j: continue
@@ -688,7 +820,10 @@ class Engine:
             if j['id'] in self.workers or j['state'] not in ('Queued','Retry wait') or j['due']>time.time(): continue
             vid=j['id']
             if self.store.duplicate_before_start(j): continue
-            if not j['format_id'] and work_dir(j).exists() and any(p.name != '.format.tmp' for p in work_dir(j).iterdir()):
+            metadata_only = {'.format.tmp'}
+            if vid.startswith('imdb-tt'):
+                metadata_only.update(('.imdb-trailer.json', '.imdb-trailer.tmp'))
+            if not j['format_id'] and work_dir(j).exists() and any(p.name not in metadata_only for p in work_dir(j).iterdir()):
                 self.store.update(vid,state='Failed',error='Partial data has no recorded format. Reset this job before downloading again.'); continue
             self.store.update(vid,state='Downloading',attempts=j['attempts']+1,error='',speed=0,eta=-1)
             w=self.worker_factory(j,self.settings,self.events); self.workers[vid]=w

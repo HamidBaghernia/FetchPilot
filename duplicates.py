@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 # VideoQueue's own final naming convention (including legacy numbered copies).
-VIDEO_NAME = re.compile(r'\[([A-Za-z0-9_-]{11})\](?: \(\d+\))?\.(?:mp4|mkv|webm|mov|avi|flv|m4v|3gp|mpg|mpeg|ts|ogv|wmv)$', re.I)
+VIDEO_NAME = re.compile(r'\[([A-Za-z0-9_-]{11}|imdb-(?:vi|tt)\d+)\](?: \(\d+\))?\.(?:mp4|mkv|webm|mov|avi|flv|m4v|3gp|mpg|mpeg|ts|ogv|wmv)$', re.I)
 
 class DiskIndex:
     def __init__(self, folder):

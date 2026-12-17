@@ -1,9 +1,17 @@
 import json, os, tempfile, unittest
 from pathlib import Path
 from website_core import Manifest, digest
-from website_resources import resource_page
+from website_resources import resource_page, open_progress_metadata
 
 class ResourceViewTests(unittest.TestCase):
+    def test_metadata_snapshot_allows_worker_removal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'progress.json'; path.write_text('{"expected":100}', encoding='utf-8')
+            with open_progress_metadata(path) as stream:
+                path.unlink()
+                self.assertEqual(json.load(stream), {'expected': 100})
+            self.assertFalse(path.exists())
+
     def test_seed_before_crawl(self):
         with tempfile.TemporaryDirectory() as d:
             job=dict(output=d,url='https://example.org/',state='Queued')
@@ -36,6 +44,45 @@ class ResourceViewTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','GUI display required')
 class ResourceGuiTests(unittest.TestCase):
+    def test_download_page_scrolls_without_collapsing_tables(self):
+        import tkinter as tk
+        from app import App
+        with tempfile.TemporaryDirectory() as folder:
+            root=tk.Tk(); a=App(root,Path(folder))
+            try:
+                w=a.websites; page=w.download_page
+                page.master.master.select(page.master)
+                root.geometry('890x650'); root.update()
+                self.assertTrue(page.scrollbar.winfo_ismapped())
+                for tree in (w.tree,w.resources.tree):
+                    self.assertGreaterEqual(tree.winfo_height(),100)
+                page.canvas.yview_moveto(0)
+                w.resources.tree.event_generate('<MouseWheel>',delta=-120); root.update()
+                self.assertGreater(page.canvas.yview()[0],0)
+                page.canvas.yview_moveto(1); root.update()
+                bottom=page.content.winfo_children()[-1]
+                self.assertLessEqual(bottom.winfo_rooty()+bottom.winfo_height(),
+                                     page.canvas.winfo_rooty()+page.canvas.winfo_height()+1)
+                # Exercise a viewport large enough to hide the automatic bar,
+                # even when the test machine has a short physical display.
+                root.maxsize(3000,3000)
+                height=page.content.winfo_reqheight()+root.winfo_height()-page.canvas.winfo_height()+100
+                root.geometry(f'1250x{height}'); root.update()
+                self.assertFalse(page.scrollbar.winfo_ismapped())
+                self.assertEqual(page.canvas.yview(),(0.0,1.0))
+                root.geometry('890x650'); root.update()
+                self.assertTrue(page.scrollbar.winfo_ismapped())
+                for i in range(50):
+                    w.resources.tree.insert('','end',values=(f'https://example.org/{i}',))
+                page.canvas.yview_moveto(0)
+                w.resources.tree.yview_moveto(0)
+                w.resources.tree.event_generate('<MouseWheel>',delta=-120); root.update()
+                self.assertGreater(w.resources.tree.yview()[0],0)
+                self.assertEqual(page.canvas.yview()[0],0)
+            finally:
+                for task in root.tk.splitlist(root.tk.call('after','info')): root.after_cancel(task)
+                a.close(); a.tick()
+
     def test_selected_project_and_progress_refresh(self):
         import tkinter as tk
         from app import App

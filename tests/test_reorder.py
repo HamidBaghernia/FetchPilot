@@ -1,4 +1,5 @@
 import tempfile, unittest, sqlite3, os
+from contextlib import closing
 from pathlib import Path
 from core import Store, Engine, defaults, work_dir
 
@@ -24,8 +25,9 @@ class ReorderTests(unittest.TestCase):
         fill(self.store,self.s,[IDS[1],'EEEEEEEEEEE']); self.assertEqual(order(self.store),desired+['EEEEEEEEEEE'])
     def test_legacy_migration(self):
         self.store.close()
-        with sqlite3.connect(self.path) as db:
-            db.execute('DROP INDEX jobs_queue_pos'); db.execute('ALTER TABLE jobs DROP COLUMN queue_pos')
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                db.execute('DROP INDEX jobs_queue_pos'); db.execute('ALTER TABLE jobs DROP COLUMN queue_pos')
         self.store=Store(self.path); self.assertEqual(order(self.store),IDS)
         self.store.reorder(IDS[::-1]); self.store.close(); self.store=Store(self.path)
         self.assertEqual(order(self.store),IDS[::-1])

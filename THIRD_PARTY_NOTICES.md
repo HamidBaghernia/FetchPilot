@@ -7,6 +7,7 @@ This source distribution does not bundle third-party executables or Python packa
 | Python / Tkinter | https://www.python.org/ |
 | Tcl/Tk | https://www.tcl.tk/ |
 | yt-dlp (including optional dependencies and EJS) | https://github.com/yt-dlp/yt-dlp |
+| gallery-dl (Instagram media backend, GPL-2.0) | https://github.com/mikf/gallery-dl |
 | Requests | https://github.com/psf/requests |
 | PySocks | https://github.com/Anorov/PySocks |
 | Beautiful Soup | https://www.crummy.com/software/BeautifulSoup/ |

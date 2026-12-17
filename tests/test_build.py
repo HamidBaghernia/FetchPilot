@@ -11,6 +11,16 @@ class BuildCompatibilityTests(unittest.TestCase):
     def test_source_downloader(self):
         with patch.object(sys, 'frozen', False, create=True):
             self.assertEqual(core.downloader_command(), [sys.executable, '-u', '-m', 'yt_dlp'])
+            self.assertEqual(core.downloader_command('gallery-dl'), [sys.executable, '-u', '-m', 'gallery_dl'])
+
+    def test_frozen_gallery_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); (root / 'tools').mkdir()
+            tool = root / 'tools' / ('gallery-dl.exe' if os.name == 'nt' else 'gallery-dl')
+            tool.touch()
+            with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(root / 'FetchPilot.exe')):
+                self.assertEqual(core.downloader_command('gallery-dl'), [str(tool)])
+                self.assertTrue(core.downloader_available('gallery-dl'))
 
     def test_frozen_downloader_beside_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,4 +53,5 @@ class BuildCompatibilityTests(unittest.TestCase):
         for flag in ('--onedir', '--windowed', '--hidden-import', 'socks', 'yt_dlp'):
             self.assertIn(flag, args)
         self.assertTrue(args[args.index('--add-data') + 1].endswith(':assets'))
+        self.assertIn(str(build.ROOT / 'downloader_plugins') + ':downloader_plugins', args)
         self.assertTrue(args[args.index('--specpath') + 1].endswith('build'))

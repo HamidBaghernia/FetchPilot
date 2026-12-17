@@ -38,11 +38,16 @@ def resolve(base,raw):
     try: return clean_url(urljoin(base,raw.strip()))
     except ValueError: return None
 
-def atomic(path,data):
+def atomic(path,data,check=None):
     path.parent.mkdir(parents=True,exist_ok=True)
     fd,name=tempfile.mkstemp(prefix='.vq-tmp-',dir=path.parent); temp=Path(name)
     try:
-        with os.fdopen(fd,'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
+        with os.fdopen(fd,'wb') as f:
+            for offset in range(0,len(data),1024*1024):
+                if check: check()
+                f.write(data[offset:offset+1024*1024])
+            f.flush(); os.fsync(f.fileno())
+        if check: check()
         os.replace(temp,path)
     finally: temp.unlink(missing_ok=True)
 
@@ -60,6 +65,12 @@ class WebStore(Store):
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,url TEXT UNIQUE,title TEXT,output TEXT,state TEXT DEFAULT 'Queued',pct REAL DEFAULT -1,speed REAL DEFAULT 0,eta REAL DEFAULT -1,attempts INTEGER DEFAULT 0,due REAL DEFAULT 0,error TEXT DEFAULT '',source TEXT DEFAULT '',target TEXT DEFAULT '',created REAL,queue_pos INTEGER,revision INTEGER DEFAULT 0,done INTEGER DEFAULT 0,total INTEGER DEFAULT 0,failed INTEGER DEFAULT 0,received INTEGER DEFAULT 0);''')
         with self.db: self.db.execute('INSERT OR IGNORE INTO mirrors SELECT url,output FROM jobs')
         self.recover_interrupted()
+    def recover_interrupted(self):
+        super().recover_interrupted()
+        s=self.settings()
+        state='Queued' if s.get('schedule_enabled') and not s.get('schedule_hold') else 'Paused'
+        with self.db:
+            self.db.execute("UPDATE jobs SET state=?,speed=0,eta=-1,error='Offline finalization interrupted; resume to continue.' WHERE state='Finalizing'",(state,))
     def settings(self):
         s=defaults(); s.update({r['key']:json.loads(r['value']) for r in self.db.execute('SELECT * FROM settings')}); return s
     def add(self,text,s):
@@ -104,6 +115,10 @@ class Manifest:
         self.db.execute('PRAGMA journal_mode=WAL'); self.db.execute('PRAGMA synchronous=FULL')
         self.db.executescript('''CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
         CREATE TABLE IF NOT EXISTS resources(url TEXT PRIMARY KEY,depth INTEGER,asset INTEGER,state TEXT DEFAULT 'pending',path TEXT DEFAULT '',mime TEXT DEFAULT '',etag TEXT DEFAULT '',modified TEXT DEFAULT '',alias TEXT DEFAULT '',size INTEGER DEFAULT 0,error TEXT DEFAULT '',encoding TEXT DEFAULT '');''')
+        with self.db:
+            columns={r['name'] for r in self.db.execute('PRAGMA table_info(resources)')}
+            for name in ('raw_version','rendered_version','render_context'):
+                if name not in columns: self.db.execute(f"ALTER TABLE resources ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
         old=self.db.execute("SELECT value FROM meta WHERE key='seed'").fetchone()
         if old and old[0]!=seed: self.db.close(); raise ValueError('Existing mirror belongs to another URL.')
         with self.db:
@@ -111,7 +126,11 @@ class Manifest:
     def close(self): self.db.close()
     def get(self,url): return self.db.execute('SELECT * FROM resources WHERE url=?',(url,)).fetchone()
     def update(self,url,**kw):
-        with self.db: self.db.execute('UPDATE resources SET '+','.join(k+'=?' for k in kw)+' WHERE url=?',(*kw.values(),url))
+        old=self.get(url) if 'path' in kw or 'alias' in kw else None
+        with self.db:
+            self.db.execute('UPDATE resources SET '+','.join(k+'=?' for k in kw)+' WHERE url=?',(*kw.values(),url))
+            if old and any(key in kw and kw[key]!=old[key] for key in ('path','alias')):
+                self.db.execute("INSERT INTO meta VALUES('mapping_version','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
     def enqueue(self,url,depth,asset,limit):
         if self.get(url): return True
         with self.db:
@@ -240,7 +259,7 @@ class Crawler:
             if not rp.can_fetch(AGENT,url): raise Skip('robots.txt disallows URL')
             delay=max(delay,rp.crawl_delay(AGENT) or 0,rp.crawl_delay('*') or 0)
         self.wait(self.last.get(host,0)+delay-time.monotonic()); self.last[host]=time.monotonic()
-        r=self.session.get(url,headers=headers or {},stream=True,allow_redirects=False,timeout=(10,15))
+        r=self.session.get(url,headers=headers or {},stream=True,allow_redirects=False,timeout=(5,3))
         if r.status_code==429 or r.status_code>=500:
             retry=r.headers.get('Retry-After',''); status=r.status_code; r.close()
             try: seconds=float(retry)
@@ -310,6 +329,7 @@ class Crawler:
                     elif kind=='urlset': self.discover(url,loc,False,1)
             except (Skip,Transient,requests.RequestException,ET.ParseError,OSError,UnicodeError) as e: self.emit('log','Sitemap skipped: '+redact(str(e)))
     def discover(self,base,raw,asset,depth):
+        self.check()
         url=resolve(base,raw)
         if not url or not self.allowed(url): return raw
         if not asset and (depth>self.s['max_depth'] or (urlsplit(url).query and not self.s['query_links'] and url!=self.j['url'])): return raw
@@ -371,19 +391,26 @@ class Crawler:
             if mime in HTML or mime=='text/css': limit=min(limit,32*1024**2)
             if expected>limit: raise Skip('Resource exceeds size limit')
             # Truncate before recording metadata, so a crash cannot pair old bytes with a new validator.
-            with part.open('ab' if n else 'wb') as f:
-                atomic(meta,json.dumps({'url':url,'validator':list(v) if v[0] else None,'content_type':r.headers.get('Content-Type',mime),'expected':expected}).encode()); start=time.monotonic(); received=n; last=0; rate=rate_bytes(self.s['rate'])
-                for block in r.iter_content(65536):
-                    self.check()
-                    if received+len(block)>limit: raise Skip('Resource exceeds size limit')
-                    f.write(block); received+=len(block)
-                    if rate: self.wait((received-n)/rate-(time.monotonic()-start))
-                    if time.monotonic()-last>.35:
-                        self.speed=(received-n)/max(.001,time.monotonic()-start); self.report(); last=time.monotonic()
-                f.flush(); os.fsync(f.fileno())
+            with part.open('ab' if n else 'wb',buffering=0) as f:
+                atomic(meta,json.dumps({'url':url,'validator':list(v) if v[0] else None,'content_type':r.headers.get('Content-Type',mime),'expected':expected}).encode()); start=time.monotonic(); received=n; last=0; checkpoint=start; rate=rate_bytes(self.s['rate'])
+                try:
+                    for block in r.iter_content(65536):
+                        self.check()
+                        if received+len(block)>limit: raise Skip('Resource exceeds size limit')
+                        f.write(block); received+=len(block)
+                        now=time.monotonic()
+                        if now-checkpoint>=2:
+                            os.fsync(f.fileno()); checkpoint=now
+                        if rate: self.wait((received-n)/rate-(time.monotonic()-start))
+                        if now-last>.35:
+                            self.speed=(received-n)/max(.001,now-start); self.report(); last=now
+                finally:
+                    f.flush(); os.fsync(f.fileno())
             if expected>=0 and received!=expected: raise Transient('Incomplete response')
             path=self.m.path_for(url,mime); raw.parent.mkdir(parents=True,exist_ok=True)
             # Preserve the last successful snapshot until the replacement is fully received.
+            self.check()
+            self.m.update(url,rendered_version='',raw_version=str(time.time_ns()))
             os.replace(part,raw); meta.unlink(missing_ok=True)
             encoding=r.encoding or ('utf-8' if mime=='text/css' else '')
             if mime in HTML and 'charset=' not in r.headers.get('Content-Type','').lower(): encoding=''
@@ -391,12 +418,44 @@ class Crawler:
             self.inspect(self.m.get(url)); self.m.update(url,state='done')
     def report(self):
         total,done,failed,received=self.m.counts(); self.emit('progress',(done,total,failed,received,self.speed))
+    def copy_output(self,source,target):
+        target.parent.mkdir(parents=True,exist_ok=True)
+        fd,name=tempfile.mkstemp(prefix='.vq-tmp-',dir=target.parent); temp=Path(name)
+        try:
+            with os.fdopen(fd,'wb') as out,source.open('rb') as stream:
+                while True:
+                    self.check(); block=stream.read(1024*1024)
+                    if not block: break
+                    out.write(block)
+                out.flush(); os.fsync(out.fileno())
+            self.check(); os.replace(temp,target)
+        finally: temp.unlink(missing_ok=True)
+
     def render(self):
         # Rebuild from unmodified originals, never from already rewritten HTML.
+        mapping=self.m.db.execute("SELECT value FROM meta WHERE key='mapping_version'").fetchone()
+        context=f'links-v1:{mapping[0] if mapping else 0}:{bool(self.s["scripts"])}'
         for row in self.m.db.execute("SELECT * FROM resources WHERE path!=''").fetchall():
+            self.check()
             source=self.m.raw(row['url']); path=row['path']; target=safe_path(self.m.root,path)
             if not source.is_file(): continue
+            version=row['raw_version']
+            if not version:
+                # Legacy archives get a durable fingerprint once, without
+                # trusting timestamps or loading large files into memory.
+                fingerprint=hashlib.sha256()
+                with source.open('rb') as stream:
+                    while True:
+                        self.check(); block=stream.read(1024*1024)
+                        if not block: break
+                        fingerprint.update(block)
+                version=fingerprint.hexdigest()
+                self.m.update(row['url'],raw_version=version)
+            policy=context if row['mime'] in HTML or row['mime']=='text/css' else 'binary-v1'
+            if row['rendered_version']==version and row['render_context']==policy and target.is_file():
+                continue
             def rewrite(base,raw,asset):
+                self.check()
                 if raw.strip().startswith('#'): return raw
                 url=resolve(base,raw)
                 if not url: return raw
@@ -406,35 +465,36 @@ class Crawler:
                 else: result=url
                 return result+('#'+fragment if fragment else '')
             if row['mime'] in HTML:
-                atomic(target,html_transform(source.read_bytes(),row['encoding'],row['url'],rewrite,self.s['scripts']))
+                data=html_transform(source.read_bytes(),row['encoding'],row['url'],rewrite,self.s['scripts'])
+                atomic(target,data,self.check)
             elif row['mime']=='text/css':
-                atomic(target,css_transform(source.read_bytes().decode(row['encoding'] or 'utf-8','replace'),lambda v,a:rewrite(row['url'],v,a)).encode())
+                data=css_transform(source.read_bytes().decode(row['encoding'] or 'utf-8','replace'),lambda v,a:rewrite(row['url'],v,a)).encode()
+                atomic(target,data,self.check)
             else:
-                # Avoid loading large binary resources into RAM.
-                target.parent.mkdir(parents=True,exist_ok=True); fd,name=tempfile.mkstemp(prefix='.vq-tmp-',dir=target.parent); temp=Path(name)
-                try:
-                    with os.fdopen(fd,'wb') as out,source.open('rb') as f: shutil.copyfileobj(f,out); out.flush(); os.fsync(out.fileno())
-                    os.replace(temp,target)
-                finally: temp.unlink(missing_ok=True)
+                self.copy_output(source,target)
+            self.m.update(row['url'],rendered_version=version,render_context=policy)
+        self.check()
         entry=self.m.local(self.j['url'])
-        if entry: atomic(self.m.private/'entry.txt',entry.encode())
+        if entry: atomic(self.m.private/'entry.txt',entry.encode(),self.check)
     def run(self):
         error=''; stopped=False
         try:
             self.m=Manifest(Path(self.j['output']),self.j['url']); self.session=make_session(self.s); self.session.headers['User-Agent']=AGENT+'/1.0'
             self.m.enqueue(self.j['url'],0,0,self.s['max_urls'])
             rev=str(self.j['revision']); old=self.m.db.execute("SELECT value FROM meta WHERE key='revision'").fetchone()
+            finished=self.m.db.execute("SELECT value FROM meta WHERE key='crawl_complete_revision'").fetchone()
+            rendering_only=bool(old and old[0]==rev and finished and finished[0]==rev)
             with self.m.db:
                 if not old or old[0]!=rev:
                     self.m.db.execute("UPDATE resources SET state='pending' WHERE state!='pending'"); self.m.db.execute("INSERT OR REPLACE INTO meta VALUES('revision',?)",(rev,)); self.m.db.execute("DELETE FROM meta WHERE key='limit_hit'")
-                else: self.m.db.execute("UPDATE resources SET state='pending' WHERE state='failed'")
+                elif not rendering_only: self.m.db.execute("UPDATE resources SET state='pending' WHERE state='failed'")
             sm=self.m.db.execute("SELECT value FROM meta WHERE key='sitemap_revision'").fetchone()
-            sitemap_pending=self.s.get('sitemaps') and (not sm or sm[0]!=rev)
+            sitemap_pending=not rendering_only and self.s.get('sitemaps') and (not sm or sm[0]!=rev)
             # Re-discover links from saved resources if settings or limits were changed.
-            for row in self.m.db.execute("SELECT * FROM resources WHERE state='done' AND path!=''").fetchall():
+            for row in ([] if rendering_only else self.m.db.execute("SELECT * FROM resources WHERE state='done' AND path!=''").fetchall()):
                 self.check(); self.inspect(row)
             while True:
-                self.check(); row=self.m.db.execute("SELECT * FROM resources WHERE state='pending' ORDER BY depth,asset DESC,rowid LIMIT 1").fetchone()
+                self.check(); row=None if rendering_only else self.m.db.execute("SELECT * FROM resources WHERE state='pending' ORDER BY depth,asset DESC,rowid LIMIT 1").fetchone()
                 if not row:
                     if sitemap_pending:
                         self.discover_sitemaps(); sitemap_pending=False
@@ -451,13 +511,19 @@ class Crawler:
                             self.m.update(url,state='failed',error=msg); break
                         self.wait(max(2**attempt,getattr(e,'delay',0)))
                 self.report()
+            self.check()
+            with self.m.db:
+                self.m.db.execute("INSERT OR REPLACE INTO meta VALUES('crawl_complete_revision',?)",(rev,))
+            self.emit('phase','Finalizing'); self.emit('log','Finalizing offline files; progress is saved per resource.')
+            self.render()
+            with self.m.db: self.m.db.execute("DELETE FROM meta WHERE key='crawl_complete_revision'")
         except Stopped: stopped=True
         except Exception as e: error=redact(str(e))
         finally:
             if self.m:
                 try:
                     with self.m.db: self.m.db.execute("UPDATE resources SET state='pending' WHERE state='fetching'")
-                    self.emit('log','Rebuilding offline links…'); self.render(); self.speed=0; self.report()
+                    self.speed=0; self.report()
                     if not stopped and not error and not self.m.local(self.j['url']): error='Start page unavailable; inspect the crawl log.'
                     elif not stopped and not error and (getattr(self,'limit_hit',False) or self.m.db.execute("SELECT 1 FROM meta WHERE key='limit_hit'").fetchone()): error='URL limit reached; increase limit and revise to discover more.'
                 except Exception as e: error=redact(str(e))
@@ -481,12 +547,12 @@ class WebEngine(Engine):
         self.hold_schedule(False); self.running=True
     def tick(self):
         allowed=self.schedule_gate()
-        while True:
-            try: i,k,v=self.events.get_nowait()
-            except queue.Empty: break
+        for i,k,v in self.event_batch():
             if i not in self.workers: continue
             j=self.store.get(i)
             if k=='log': self.log(i,v)
+            elif k=='phase' and j['state']!='Pausing' and i not in self.schedule_stops:
+                self.store.update(i,state='Finalizing',speed=0)
             elif k=='progress':
                 done,total,failed,received,speed=v; self.store.update(i,done=done,total=total,failed=failed,received=received,speed=speed,pct=min(99.9,100*done/total) if total else -1)
             elif k=='done':

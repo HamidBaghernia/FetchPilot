@@ -210,7 +210,7 @@ class FileWorker:
                         offset=0
                     write_meta(mp,dict(url=j['url'],resolved_url=r.url,validator_key=k,validator=v,total=total))
                     self.emit('meta',name); self.emit('log',f'HTTP {code}; starting at byte {offset}; total {total if total>=0 else "unknown"}.')
-                    n=offset; start_time=last_time=time.monotonic(); last_n=n; speed=0; limit=rate_bytes(self.s['rate'])
+                    n=offset; start_time=last_time=checkpoint=time.monotonic(); last_n=n; speed=0; limit=rate_bytes(self.s['rate'])
                     def report():
                         pct=min(99.9,100*n/total) if total>0 else -1
                         self.emit('progress',(n,total,pct,speed,(total-n)/speed if total>=n and speed>0 else -1))
@@ -225,6 +225,8 @@ class FileWorker:
                                 if total>=0 and n>total: raise TransferError('Server sent more bytes than declared.')
                                 if limit and self.cancel.wait(max(0,(n-offset)/limit-(time.monotonic()-start_time))): raise Cancelled()
                                 now=time.monotonic()
+                                if now-checkpoint>=2:
+                                    os.fsync(f.fileno()); checkpoint=now
                                 if now-last_time>=.2:
                                     instant=(n-last_n)/(now-last_time); speed=instant if not speed else .65*speed+.35*instant; report(); last_time=now; last_n=n
                         finally:
@@ -238,9 +240,7 @@ class FileEngine(Engine):
     def __init__(self,store,worker_factory=FileWorker): super().__init__(store,worker_factory)
     def tick(self):
         allowed=self.schedule_gate()
-        while True:
-            try: vid,kind,value=self.events.get_nowait()
-            except queue.Empty: break
+        for vid,kind,value in self.event_batch():
             if vid not in self.workers: continue
             j=self.store.get(vid)
             if kind=='meta': self.store.update(vid,title=value)

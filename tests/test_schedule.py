@@ -102,7 +102,7 @@ class UITests(unittest.TestCase):
                 self.assertFalse(hasattr(a.websites,'schedule_panel'))
                 w=panels[2]; self.assertTrue(w.enabled.get()); self.assertEqual(w.start.get(),'23:15'); self.assertEqual(w.end.get(),'06:30')
                 self.assertEqual([i for i,v in enumerate(w.days) if v.get()],[1,4])
-                page=a.schedule_canvas.master; notebook=page.master
+                page=a.scroll_pages['schedules'].master; notebook=a.tabs
                 self.assertEqual(notebook.tab(page,'text').strip(),'Schedules')
                 notebook.select(page); root.geometry('890x650'); root.update()
                 a.schedule_canvas.yview_moveto(1); root.update_idletasks()

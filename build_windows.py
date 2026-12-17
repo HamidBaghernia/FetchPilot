@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-TOOLS = ('yt-dlp', 'ffmpeg', 'ffprobe', 'deno')
+TOOLS = ('yt-dlp', 'gallery-dl', 'ffmpeg', 'ffprobe', 'deno')
 
 
 def find_tools(root=ROOT):
@@ -26,7 +26,8 @@ def pyinstaller_args(root=ROOT):
             '--onedir', '--windowed', '--name', 'FetchPilot',
             '--icon', str(root / 'assets' / 'fetchpilot.ico'),
             '--add-data', str(root / 'assets') + ':assets',
-            '--hidden-import', 'socks', '--exclude-module', 'yt_dlp',
+            '--add-data', str(root / 'downloader_plugins') + ':downloader_plugins',
+            '--hidden-import', 'socks', '--exclude-module', 'yt_dlp', '--exclude-module', 'gallery_dl',
             '--distpath', str(root / 'build' / 'staging'),
             '--workpath', str(root / 'build' / 'pyinstaller'),
             '--specpath', str(root / 'build'), str(root / 'app.py')]

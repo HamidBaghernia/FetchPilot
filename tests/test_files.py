@@ -119,7 +119,7 @@ class FileGuiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root=tk.Tk(); a=App(root,Path(td)); p=a.files
             try:
-                root.update(); tabs=p.tree.master.master.master; tabs.select(p.tree.master.master); root.update()
+                root.update(); a.tabs.select(a.scroll_pages['file_downloads'].master); root.update()
                 p.store.add('http://example.test/a.zip http://example.test/b.exe http://example.test/c.rar',dict(p.engine.settings,output=td)); p.refresh(); root.update(); ids=p.tree.get_children()
                 p.store.update(ids[0],pct=8,received=100); p.store.update(ids[1],pct=90,received=200); p.refresh(); p.sort_by('pct'); self.assertEqual(p.tree.get_children()[-1],ids[1]); p.queue_order(); root.update()
                 b=p.tree.bbox(ids[0]); end=p.tree.bbox(ids[-1]); x=25; y=b[1]+b[3]//2; y2=end[1]+end[3]-2

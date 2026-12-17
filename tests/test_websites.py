@@ -26,9 +26,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             for i in range(n,len(data),16384):
+                gate=getattr(self.server,'transfer_gate',None)
+                if path=='/large.bin' and gate is not None and i>=n+262144:
+                    self.server.transfer_entered.set()
+                    if not gate.wait(20):
+                        self.server.gate_timed_out=True
+                        raise TimeoutError('Local transfer gate was not released')
                 self.wfile.write(data[i:i+16384]); self.wfile.flush()
                 if path=='/large.bin' and self.slow: time.sleep(.025)
-        except (BrokenPipeError,ConnectionResetError): pass
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError): pass
 
 class WebsiteTests(unittest.TestCase):
     def setUp(self):
@@ -63,21 +69,28 @@ class WebsiteTests(unittest.TestCase):
     def test_live_resource(self):
         from website_resources import resource_page
         Handler.slow=True
+        self.server.transfer_gate=threading.Event(); self.server.transfer_entered=threading.Event()
+        self.server.gate_timed_out=False
         self.engine.resume([self.id]); end=time.monotonic()+15
         found=False
-        while time.monotonic()<end:
-            self.engine.tick()
-            try:
-                rows=resource_page(self.store.get(self.id))[2]
-            except (sqlite3.Error, OSError):
-                time.sleep(.02); continue
-            for r in rows:
-                if r['url'].endswith('large.bin') and r['label']=='Downloading' and r['percent'] is not None and 0<r['percent']<100:
-                    found=True; break
-            if found: break
-            time.sleep(.03)
-        self.assertTrue(found)
-        self.engine.pause([self.id]); self.assertEqual(self.finish()['state'],'Paused')
+        try:
+            while time.monotonic()<end:
+                self.engine.tick()
+                try:
+                    rows=resource_page(self.store.get(self.id))[2]
+                except (sqlite3.Error, OSError):
+                    time.sleep(.02); continue
+                for r in rows:
+                    if r['url'].endswith('large.bin') and r['label']=='Downloading' and r['percent'] is not None and 0<r['percent']<100:
+                        found=True; break
+                if found: break
+                time.sleep(.03)
+            self.assertTrue(found)
+            self.assertFalse(self.server.gate_timed_out)
+            self.engine.pause([self.id])
+        finally:
+            self.server.transfer_gate.set()
+        self.assertEqual(self.finish()['state'],'Paused')
         row=next(r for r in resource_page(self.store.get(self.id))[2] if r['url'].endswith('large.bin'))
         self.assertEqual(row['label'],'Paused'); self.assertGreater(row['received'],0)
         Handler.slow=False; self.assertEqual(self.start()['state'],'Completed')
